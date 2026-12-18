@@ -14,6 +14,8 @@ mcp-servers: [game-probe]
 
 仅在用户要求赤沙智能探索或静置时选 ink-explore 或 ink-idle。短测默认 75 秒。配对时同一 TGK_HOME、同一版本及录像设置串行运行，分别保留编号。两组通过后在本地执行 node compare.mjs <探索编号> <静置编号>。仅查看本地轨迹和分窗数据，不把报告或原始证据传给应用。
 
+用户要求赤沙跨区耐久且允许源码辅助时，在保留终端使用 node queue.mjs hold "<已授权工程绝对路径>" . 150 multi。每组秒数按用户要求替换。独立桌面需以 multi 模式就绪，核对回执中的 ink-multi 和 ink-idle。用 queue.mjs status 检查两组进度。crossed 只表示过桥，须以完整队列和报告为准，切勿将过桥时间当作耐久时长。
+
 用户明确要求耐久配对且独立桌面已就绪时，在工具根目录执行 node desktop.mjs submit "<已授权工程绝对路径>" 3600。时长按用户指定秒数，最长每组 3600 秒。只提交一次，回执不明先检查，禁止重复启动。使用 node queue.mjs status <队列编号> 和每项 runner.mjs status 分别核验。队列编号不能交给 present_probe。宿主内 CLI 与普通用户桌面分开报告，缺少独立窗口时明确说明。详情见 M2.md。
 
 新会话收到编号后在同一设备、账号和 TGK_HOME 下执行 node runner.mjs summary <id>。只有用户明确同意回传摘要才把该 JSON 对象原样传给 present_probe，逐字段核对回执。否则只在本地展示。无结果、摘要不符或状态 stale 均不能算通过。passed 仅代表对应模式在本次时长内满足采样条件。取消使用 node runner.mjs cancel <id> 并核对最终状态。
