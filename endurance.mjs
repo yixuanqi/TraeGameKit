@@ -6,12 +6,51 @@ const cell=(p,dx=0,dy=0)=>[p.region,Math.floor(p.x/256)+dx,Math.floor(p.y/256)+d
 export function navigatorFor(profile){
   const idle=profile==='ink-idle'
   const visits=new Map(),blocked=new Map()
+  const graph=new Map(),recent=[],hazards=[]
+  let escape,until=0,route=[],nextPlan=0
+  // Search only observed crossings. The final step probes an unknown neighbour.
+  function frontier(start){
+    const queue=[start],from=new Map([[start,null]])
+    let fallback
+    for(const at of queue){
+      const node=graph.get(at)
+      for(const [key,dx,dy] of directions){
+        if(blocked.get(at+key)>steps)continue
+        if(visits.has(cell(node.p,dx,dy)))continue
+        const path=[{at,key}]
+        for(let edge=from.get(at);edge;edge=from.get(edge.at))path.push(edge)
+        path.reverse()
+        // Prefer a different stretch of boundary, even when the nearest probe
+        // points into an unvisited cell just behind the same cliff.
+        if(hazards.some(h=>h.until>steps&&h.p.region===node.p.region&&
+          Math.hypot(node.p.x+dx*256-h.p.x,node.p.y+dy*256-h.p.y)<580)){
+          fallback??=path
+          continue
+        }
+        return path
+      }
+      for(const [key,to] of node.edges){
+        if(from.has(to)||blocked.get(at+key)>steps)continue
+        from.set(to,{at,key,to});queue.push(to)
+      }
+    }
+    return fallback||[]
+  }
   const stats={uniqueCells:0,newCells:0,revisits:0,detours:0,stalled:false,maxDrift:0,
-    noProgressMs:0,maxNoProgressMs:0,simulationTicks:0}
+    noProgressMs:0,maxNoProgressMs:0,simulationTicks:0,recoveries:0,plans:0}
   let prev,origin,prevMs,lastDirection,stuck=0,steps=0,explored=0,frozenMs=0
   function keys(p,n){
     if(p?.phase!=='play')return plan(p,n)
     if(idle)return []
+    const at=cell(p),free=k=>!(blocked.get(at+k)>steps)
+    const move=k=>[k,...plan(p,n).slice(1)]
+    if(escape&&steps<until&&free(escape))return move(escape)
+    if(route[0]?.to===at)route.shift()
+    if(route[0]?.at!==at||!free(route[0].key))route=[]
+    if(!route.length&&stats.noProgressMs>=6000&&steps>=nextPlan){
+      route=frontier(at);nextPlan=steps+6;stats.plans++
+    }
+    if(route.length)return move(route[0].key)
     // Score a short corridor. Avoid repeating an edge that failed to advance.
     let best=-Infinity,chosen
     for(const [key,dx,dy] of directions){
@@ -28,19 +67,20 @@ export function navigatorFor(profile){
   function observe(p,input,ms){
     const old=prev,dt=ms-prevMs
     prev=p;prevMs=ms
-    if(p.phase!=='play'){stuck=0;lastDirection=null;frozenMs=0;return}
+    if(p.phase!=='play'){stuck=0;lastDirection=null;frozenMs=0;escape=null;route=[];recent.length=0;return}
     if(!Number.isFinite(p.x)||!Number.isFinite(p.y)||!Number.isFinite(p.gameFrame))
       throw Error('invalid game telemetry')
     origin??=p
     stats.maxDrift=Math.max(stats.maxDrift,Math.round(Math.hypot(p.x-origin.x,p.y-origin.y)))
     const key=cell(p),count=visits.get(key)||0
     visits.set(key,count+1)
+    if(!graph.has(key))graph.set(key,{p,edges:new Map()})
     stats.uniqueCells=visits.size
     const continuous=old?.phase==='play'&&old.region===p.region
     const tick=continuous&&p.gameFrame>old.gameFrame
     const gain=Number.isFinite(p.exploredPct)&&p.exploredPct>explored
     if(Number.isFinite(p.exploredPct))explored=Math.max(explored,p.exploredPct)
-    if(!continuous){stuck=0;lastDirection=null;return}
+    if(!continuous){stuck=0;lastDirection=null;escape=null;route=[];recent.length=0;return}
     if(tick)stats.simulationTicks++
     frozenMs=tick?0:frozenMs+dt
     if(frozenMs>=10000)stats.simulationStalled=true
@@ -56,12 +96,28 @@ export function navigatorFor(profile){
     const dir=directions.find(([name])=>name===input[0])
     if(!dir)return
     const [name,dx,dy]=dir
+    if(tick&&key!==cell(old)&&cell(old,dx,dy)===key){
+      graph.get(cell(old)).edges.set(name,key)
+      graph.get(key).edges.set(directions[(directions.indexOf(dir)+2)%4][0],cell(old))
+      recent.push(key)
+      if(recent.length>6)recent.shift()
+      if(recent.length===6&&new Set(recent).size<=2){
+        escape=name;until=steps+6;recent.length=0;route=[];stats.recoveries++
+      }
+    }
     if(lastDirection!==name)stuck=0
     lastDirection=name
     const advance=(p.x-old.x)*dx+(p.y-old.y)*dy
     stuck=advance<8?stuck+1:0
     if(stuck>=3){
-      blocked.set(key+name,steps+18)
+      blocked.set(key+name,steps+120)
+      hazards.push({p,until:steps+120})
+      if(hazards.length>40)hazards.shift()
+      route=[];nextPlan=steps
+      const back=directions[(directions.indexOf(dir)+2)%4][0]
+      escape=blocked.get(key+back)>steps?null:back
+      until=steps+(stats.noProgressMs>=10000?16:7)
+      stats.recoveries++
       stats.detours++
       lastDirection=null;stuck=0
     }
