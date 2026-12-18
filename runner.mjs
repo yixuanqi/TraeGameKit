@@ -9,6 +9,7 @@ import {setTimeout as sleep} from 'node:timers/promises'
 import {chromium} from 'playwright-core'
 import {publish} from './state.mjs'
 import {recordParts} from './segments.mjs'
+import {goalFor,compilePlan} from './goal.mjs'
 import {deadline,inspectPage,observeFrames,meter,plan,recordGame} from './probe.mjs'
 import {navigatorFor,windowsFor,incidentsFor} from './endurance.mjs'
 
@@ -16,7 +17,7 @@ const [op,arg,folder='.',length='12',profile='page'] = process.argv.slice(2)
 const root = process.env.TGK_HOME || path.join(os.homedir(),'.traegamekit','jobs')
 const launch = ['start','hold','prepare'].includes(op)
 const id = launch ? randomUUID() : arg
-const profiles=['page','ink','ink-explore','ink-idle']
+const profiles=['page','ink','ink-explore','ink-idle','ink-goal']
 if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id||'')) throw Error('start <repo> <web-dir> [seconds] ['+profiles.join('|')+'] | status|summary|cancel <id>')
 const job=path.join(root,id), state=path.join(job,'state.json'), stop=path.join(job,'cancel')
 const read=()=>JSON.parse(fs.readFileSync(state,'utf8'))
@@ -79,7 +80,7 @@ function snapshot(repo,s){
 }
 function fingerprint(){
   const hash=createHash('sha256')
-  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','package-lock.json'])
+  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','goal.mjs','package-lock.json'])
     hash.update(name+'\0').update(fs.readFileSync(path.join(import.meta.dirname,name)))
   return hash.digest('hex')
 }
@@ -90,7 +91,8 @@ async function run(){
   let browser, ctx, page, clock, recorder
   const ink=s.profile!=='page', measure=meter(), playMeter=meter()
   s.eastExperiment=s.profile==='ink-explore'&&process.env.TGK_EAST==='1'
-  const route=s.profile.startsWith('ink-')?navigatorFor(s.profile,{east:s.eastExperiment}):null
+  const goal=s.profile==='ink-goal'
+  let route=!goal&&s.profile.startsWith('ink-')?navigatorFor(s.profile,{east:s.eastExperiment}):null
   if(route)s.navigation=route.stats
   const windows=windowsFor(row=>fs.appendFileSync(path.join(job,'windows.jsonl'),JSON.stringify(row)+'\n'))
   const incidents=incidentsFor(r=>fs.writeFileSync(path.join(job,'incident-'+r.number+'.json'),JSON.stringify(r)))
@@ -107,6 +109,11 @@ async function run(){
   try{
     if(s.expectedExecutor&&s.executor!==s.expectedExecutor)throw Error('executor changed since queue preparation')
     const files=snapshot(folder,s)
+    if(goal){
+      const config=compilePlan(files)
+      fs.writeFileSync(path.join(job,'plan.json'),JSON.stringify({commit:s.commit,...config},null,2))
+      route=goalFor(config,event);s.objective=route.stats
+    }
     await stage('launch')
     const opts={headless:true,chromiumSandbox:process.platform==='linux'&&process.env.TGK_ISOLATED_CI!=='1'}
     if(process.env.TGK_ISOLATED_CI==='1') opts.args=['--use-gl=angle','--use-angle=swiftshader','--in-process-gpu']
@@ -150,6 +157,22 @@ async function run(){
       const pulse=async()=>{
         const keys=(route?.keys??plan)(s.game?.last,s.game?.playSamples)
         lastInput=keys
+        if(goal){
+          if(keys.length)event('input',{keys,ms:sinceStart()})
+          const held=[]
+          try{
+            for(const key of keys){
+              if(['KeyD','KeyS','KeyW','KeyA','Shift','KeyF'].includes(key)){
+                await page.keyboard.down(key);held.push(key)
+              }else await page.keyboard.press(key)
+            }
+            await sleep(90)
+            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)))
+            const frame=await page.evaluate(inspectPage,true)
+            if(keys.includes('KeyJ'))frame.ink.attack=frame.ink.animation
+            return {keys,frame}
+          }finally{for(const key of held.reverse())await page.keyboard.up(key)}
+        }
         if(keys.length){
           event('input',{keys,ms:sinceStart()})
           if(keys[0]==='Enter'||keys[0]==='Escape')await page.keyboard.press(keys[0])
@@ -201,6 +224,7 @@ async function run(){
         await capture('incident-'+number+'-after.jpg')
       }
       await save(s)
+      if(route?.done?.())break
       if(ms>=nextCapture){await capture();nextCapture=ms+5000}
     }
     if(fs.existsSync(stop))s.status='cancelled'

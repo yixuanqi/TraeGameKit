@@ -32,6 +32,7 @@ export function inspectPage(ink){
     ui.modalOpen&&ui.duelResult==='lose'&&hero?.hp===0?'defeat':ui.modalOpen?'modal':
     ui.paused||ui.mapOpen||ui.scenicResting?'paused':!hero?'loading':hero.hp<=0?'dead':'play'
   frame.ink={phase,gameFrame:frameCount,x:hero?.x,y:hero?.y,hp:hero?.hp,animation:hero?.animState,
+    duel:ui.duelResult,bossType:boss?.archetype,bossMax:boss?.maxHp,move:boss?.activeMoveId,pct:boss?.activeMovePct,
     region:world?.region,inCave:world?.inCave,gourds:hero?.gourds,bossAwake:boss?.awake,bossHp:boss?.hp,
     exploredPct:mapFog?.exploredPct,cachedChunks:streaming?.cachedChunks,
     pendingChunks:streaming?.pendingChunks,bakeMs:streaming?.lastFrameBakeMs,
