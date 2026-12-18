@@ -61,6 +61,16 @@ test('M2.1 trace does not immediately return south to blocked cliff',{skip:!proc
   }
   assert.fail('missing cliff')
 })
+test('plateau uses gourd, prioritizes east arena on stalled route and never acts in idle',()=>{
+  const nav=navigatorFor('ink-explore')
+  const p={phase:'play',region:'plateau',x:9700,y:9600,hp:32,gourds:1,bossHp:300,bossAwake:false}
+  for(let n=0;n<=26;n++)nav.observe({...p,gameFrame:n},[],500*n)
+  assert.deepEqual(nav.keys(p,27),['KeyD','KeyQ'])
+  assert.equal(nav.keys({...p,gourds:0},28)[0],'KeyD')
+  assert.deepEqual(nav.keys({...p,x:13200,hp:80,bossAwake:true},29),['KeyD','KeyJ'])
+  assert.deepEqual(nav.keys({...p,phase:'modal'},30),[])
+  assert.deepEqual(navigatorFor('ink-idle').keys(p,27),[])
+})
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'tgk-m21-'))
 const env={...process.env,TGK_HOME:home,TGK_SEGMENTS:'2'}
 const call=(...args)=>JSON.parse(execFileSync(process.execPath,['queue.mjs',...args],{env,encoding:'utf8',stdio:'pipe'}))

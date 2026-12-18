@@ -7,7 +7,7 @@ export function navigatorFor(profile){
   const idle=profile==='ink-idle'
   const visits=new Map(),blocked=new Map()
   const graph=new Map(),recent=[],hazards=[]
-  let escape,until=0,route=[],nextPlan=0
+  let escape,until=0,route=[],nextPlan=0,eastUntil=0,nextEast=0,nextDrink=0
   // Search only observed crossings. The final step probes an unknown neighbour.
   function frontier(start){
     const queue=[start],from=new Map([[start,null]])
@@ -43,8 +43,30 @@ export function navigatorFor(profile){
     if(p?.phase!=='play')return plan(p,n)
     if(idle)return []
     const at=cell(p),free=k=>!(blocked.get(at+k)>steps)
-    const move=k=>[k,...plan(p,n).slice(1)]
+    const plateau=p.region==='plateau'&&!p.inCave&&Number.isFinite(p.bossHp)
+    const combat=plateau&&p.bossAwake&&p.bossHp>0&&p.x>12500
+    const move=k=>{
+      if(p.hp<=45&&p.gourds>0&&steps>=nextDrink){
+        nextDrink=steps+6
+        return [k,'KeyQ']
+      }
+      if(combat)return [k,n%5===0?'Space':'KeyJ']
+      return [k,...plan(p,n).slice(1)]
+    }
     if(escape&&steps<until&&free(escape))return move(escape)
+    // Ink Lab b195cd55: exits require the iron decree. Use normal inputs
+    // toward the east arena, with a bounded attempt and cooldown.
+    if(plateau&&stats.noProgressMs>=12000&&steps>=nextEast){
+      eastUntil=steps+55;nextEast=eastUntil+30;route=[]
+      stats.eastAttempts=(stats.eastAttempts||0)+1
+    }
+    if(plateau&&(steps<eastUntil||combat)){
+      const dx=(p.bossHp>0?13460:14140)-p.x,dy=9600-p.y
+      const x=dx>=0?'KeyD':'KeyA',y=dy>=0?'KeyS':'KeyW'
+      const preferred=Math.abs(dy)>380||Math.abs(dx)<80?[y,x]:[x,y]
+      const choice=preferred.find(free)
+      if(choice)return move(choice)
+    }
     if(route[0]?.to===at)route.shift()
     if(route[0]?.at!==at||!free(route[0].key))route=[]
     if(!route.length&&stats.noProgressMs>=6000&&steps>=nextPlan){
@@ -62,7 +84,7 @@ export function navigatorFor(profile){
       if(blocked.get(cell(p)+key)>steps)score-=100
       if(score>best){best=score;chosen=key}
     }
-    return [chosen,...plan(p,n).slice(1)]
+    return move(chosen)
   }
   function observe(p,input,ms){
     const old=prev,dt=ms-prevMs
