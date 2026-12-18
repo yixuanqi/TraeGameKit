@@ -11,6 +11,7 @@ export function checkPair(a,b){
     if(!Number.isFinite(s.startTime)||!Number.isFinite(s.endTime)||s.startTime>=s.endTime)
       throw Error('missing or invalid time range')
   if(a.startTime<b.endTime&&b.startTime<a.endTime)throw Error('overlapping jobs')
+  if(a.segmentSeconds!==b.segmentSeconds)throw Error('mismatched video segments')
   for(const k of ['commit','tree','entrySha256','browser','video','seconds','executor'])
     if(a[k]==null||a[k]!==b[k])throw Error('mismatched '+k)
 }

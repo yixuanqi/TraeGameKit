@@ -1,0 +1,148 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {navigatorFor} from './endurance.mjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {spawn,execFileSync} from 'node:child_process'
+import {once} from 'node:events'
+import {setTimeout as sleep} from 'node:timers/promises'
+
+test('escape plateau lip and keep moving past the neighbouring cell',()=>{
+  const nav=navigatorFor('ink-explore')
+  let x=9700,y=9118,min=x,escaped=false
+  for(let n=0;n<65;n++){
+    const p={phase:'play',region:'plateau',x,y,gameFrame:n,exploredPct:1}
+    if(!n)nav.observe(p,[],0)
+    const keys=nav.keys(p,n)
+    const k=keys[0]
+    // Approach from the east and hit the west lip. North and south are blocked.
+    if(n<11)keys[0]='KeyA'
+    x=Math.max(8827,x+(keys[0]==='KeyA'?-80:k==='KeyD'?80:0))
+    min=Math.min(min,x)
+    if(x>9300&&min===8827)escaped=true
+    nav.observe({...p,x,gameFrame:n+1},keys,(n+1)*550)
+  }
+  assert.ok(escaped)
+  assert.ok(nav.stats.recoveries>0)
+  assert.equal(nav.stats.stalled,false)
+})
+
+test('original M2 trace no longer reverses at 607809 ms',{skip:!process.env.TGK_TRACE},()=>{
+  const nav=navigatorFor('ink-explore')
+  let input=[],prev
+  for(const e of fs.readFileSync(process.env.TGK_TRACE,'utf8').trim().split('\n').map(JSON.parse)){
+    if(e.type==='input')input=e.keys
+    if(e.type!=='sample')continue
+    if(e.ms===607809){
+      assert.equal(input[0],'KeyA')
+      assert.notEqual(nav.keys(prev,e.n)[0],'KeyA')
+      return
+    }
+    nav.observe(e.game,input,e.ms)
+    prev=e.game;input=[]
+  }
+  assert.fail('missing reversal')
+})
+test('M2.1 trace does not immediately return south to blocked cliff',{skip:!process.env.TGK_TRACE2},()=>{
+  const nav=navigatorFor('ink-explore')
+  let input=[],prev
+  for(const line of fs.readFileSync(process.env.TGK_TRACE2,'utf8').split('\n')){
+    const e=JSON.parse(line)
+    if(e.type==='input')input=e.keys
+    if(e.type!=='sample')continue
+    const key=nav.keys(prev,e.n)[0]
+    if(e.ms===363873){
+      assert.equal(input[0],'KeyS')
+      assert.notEqual(key,'KeyS')
+      return
+    }
+    nav.observe(e.game,input,e.ms);prev=e.game;input=[]
+  }
+  assert.fail('missing cliff')
+})
+const home=fs.mkdtempSync(path.join(os.tmpdir(),'tgk-m21-'))
+const env={...process.env,TGK_HOME:home,TGK_SEGMENTS:'2'}
+const call=(...args)=>JSON.parse(execFileSync(process.execPath,['queue.mjs',...args],{env,encoding:'utf8',stdio:'pipe'}))
+async function until(fn){
+  for(let i=0;i<160;i++){const v=fn();if(v)return v;await sleep(200)}
+  throw Error('condition timed out')
+}
+const read=file=>JSON.parse(fs.readFileSync(file,'utf8'))
+test('manager survives submitter, saves interrupted worker, starts second job and retains video',async()=>{
+  const q=call('start','.','fixture','12','page')
+  const status=()=>call('status',q.id)
+  const first=path.join(home,q.jobs[0].id)
+  const video=path.join(first,'part-00000.webm')
+  await until(()=>fs.existsSync(path.join(first,'part-00001.webm')))
+  const state=read(path.join(first,'state.json'))
+  assert.equal(state.status,'running')
+  assert.equal(status().jobs[1].status,'waiting')
+  process.kill(state.pid,'SIGKILL')
+  await until(()=>status().jobs[1].status==='running')
+  const failed=read(path.join(first,'failure.json'))
+  assert.equal(failed.status,'failed')
+  assert.match(failed.reason,/worker exit/)
+  assert.ok(failed.samples>0)
+  assert.ok(Number(execFileSync('ffprobe',['-v','error','-count_frames','-show_entries','stream=nb_read_frames','-of','csv=p=0',video]))>0)
+  await until(()=>status().status==='failed')
+  assert.equal(status().jobs[1].status,'passed')
+  assert.equal(status().jobs[0].status,'failed')
+})
+test('restart detects dead manager and lost worker without retrying the first job',async()=>{
+  const q=call('start','.','fixture','6','page')
+  const status=()=>call('status',q.id)
+  const dir=path.join(home,q.jobs[0].id)
+  const worker=await until(()=>{const s=read(path.join(dir,'state.json'));return s.samples&&s.pid})
+  const pid=status().manager
+  assert.throws(()=>call('resume',q.id))
+  process.kill(pid,'SIGKILL')
+  await until(()=>status().status==='stale')
+  try{process.kill(worker,'SIGKILL')}catch(e){if(e.code!=='ESRCH')throw e}
+  await until(()=>{try{process.kill(worker,0);return false}catch{return true}})
+  const result=call('resume',q.id)
+  assert.equal(result.jobs[0].status,'failed')
+  assert.equal(result.jobs[1].status,'passed')
+  assert.equal(result.status,'failed')
+  assert.equal(read(path.join(dir,'state.json')).pid,worker)
+  assert.throws(()=>call('resume',q.id))
+})
+test('hold prints the queue ID immediately and cancel also cancels waiting job',async()=>{
+  const c=spawn(process.execPath,['queue.mjs','hold','.','fixture','12','page'],{env})
+  const exit=once(c,'exit')
+  const q=JSON.parse((await once(c.stdout,'data'))[0])
+  assert.equal(q.status,'queued')
+  call('cancel',q.id)
+  assert.equal((await exit)[0],0)
+  assert.deepEqual(call('status',q.id).jobs.map(j=>j.status),['cancelled','cancelled'])
+})
+test('desktop owner accepts one pinned request after the submitting client exits',async()=>{
+  const host=spawn(process.execPath,['desktop.mjs','listen','.','fixture','page'],{env})
+  const exit=once(host,'exit')
+  const started=await Promise.race([once(host.stdout,'data'),exit])
+  assert.match(String(started[0]),/ready/)
+  const send=(repo)=>JSON.parse(execFileSync(process.execPath,['desktop.mjs','submit',repo,'4'],{env,stdio:'pipe'}))
+  assert.throws(()=>send(home))
+  const receipt=send('.')
+  assert.equal(receipt.status,'queued')
+  assert.equal((await exit)[0],0)
+  const q=call('status',receipt.id)
+  assert.equal(q.status,'passed')
+  assert.deepEqual(q.jobs.map(j=>j.status),['passed','passed'])
+  const states=q.jobs.map(j=>read(path.join(home,j.id,'state.json')))
+  assert.equal(states[0].executor,states[1].executor)
+  assert.throws(()=>send('.'))
+})
+test('watchdog terminates a nonresponsive worker and records the failure',async()=>{
+  const preload=path.join(home,'pause.cjs')
+  fs.writeFileSync(preload,`if(process.argv[2]==='worker'&&require('fs').existsSync('pause-once')){
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,65000)
+  }`)
+  const q=call('prepare','.','fixture','4','page')
+  fs.writeFileSync(path.join(home,q.jobs[0].id,'pause-once'),'')
+  const result=JSON.parse(execFileSync(process.execPath,['queue.mjs','resume',q.id],{
+    env:{...env,NODE_OPTIONS:'--require="'+preload.split(path.sep).join('/')+'"'},encoding:'utf8',timeout:90000}))
+  assert.deepEqual(result.jobs.map(j=>j.status),['failed','passed'])
+  assert.equal(read(path.join(home,q.jobs[0].id,'failure.json')).reason,'heartbeat timeout')
+})
+test.after(()=>fs.rmSync(home,{recursive:true,force:true}))

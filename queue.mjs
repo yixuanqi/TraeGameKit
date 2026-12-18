@@ -1,0 +1,156 @@
+// A finite, single-pair supervisor. No server, privileged installation or persistent service.
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import {execFileSync,spawn} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
+import {setTimeout as sleep} from 'node:timers/promises'
+import {publish} from './state.mjs'
+
+const [action,arg,folder='.',seconds='3600',mode='ink']=process.argv.slice(2)
+const root=path.resolve(process.env.TGK_HOME||path.join(os.homedir(),'.traegamekit','jobs'))
+const create=['start','hold','prepare'].includes(action)
+const id=create?randomUUID():arg
+const valid=v=>/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(v)
+if(!valid(id))throw Error('invalid queue ID')
+const dir=path.join(root,'pair-'+id),file=path.join(dir,'queue.json')
+const runner=path.join(import.meta.dirname,'runner.mjs')
+const read=f=>JSON.parse(fs.readFileSync(f,'utf8'))
+const alive=pid=>{
+  if(!Number.isSafeInteger(pid)||pid<1)return false
+  try{process.kill(pid,0);return true}catch(e){return e.code!=='ESRCH'}
+}
+const job=j=>path.join(root,j.id)
+const state=j=>path.join(job(j),'state.json')
+const log=entry=>fs.appendFileSync(path.join(dir,'events.jsonl'),JSON.stringify({time:Date.now(),...entry})+'\n')
+async function write(f,value){
+  const tmp=f+'.'+process.pid+'.tmp'
+  fs.writeFileSync(tmp,JSON.stringify(value))
+  await publish(tmp,f)
+}
+let q
+const output=()=>console.log(JSON.stringify({...q,repo:undefined}))
+const save=async()=>{q.heartbeat=Date.now();await write(file,q)}
+if(create){
+  if(!['page','ink'].includes(mode))throw Error('expected ink or page')
+  const repo=fs.realpathSync(arg)
+  const segments=Number(process.env.TGK_SEGMENTS||30)
+  if(!Number.isInteger(segments)||segments<2||segments>300)throw Error('invalid segment duration')
+  execFileSync('ffmpeg',['-version'],{windowsHide:true,stdio:'ignore'})
+  fs.mkdirSync(dir,{recursive:true})
+  const jobs=(mode==='page'?['page','page']:['ink-explore','ink-idle']).map(profile=>{
+    const row=JSON.parse(execFileSync(process.execPath,[runner,'prepare',repo,folder,seconds,profile],
+      {windowsHide:true,env:{...process.env,TGK_HOME:root}}))
+    return {...row,status:'waiting'}
+  })
+  if(jobs[0].commit!==jobs[1].commit||jobs[0].tree!==jobs[1].tree)throw Error('game changed during preparation')
+  if(process.env.TGK_EXPECT_COMMIT&&jobs[0].commit!==process.env.TGK_EXPECT_COMMIT)throw Error('desktop game revision changed')
+  q={id,repo,jobs,segments,status:'queued'}
+  await save()
+}else{
+  q=read(file)
+  if(q.id!==id||q.jobs.length!==2||q.jobs.some(j=>!valid(j.id)))throw Error('invalid queue')
+}
+const stop=path.join(dir,'cancel')
+if(action==='prepare')output()
+else if(action==='start'){
+  const fd=fs.openSync(path.join(dir,'manager.log'),'a')
+  const child=spawn(process.execPath,[import.meta.filename,'run',id],{
+    detached:true,windowsHide:true,stdio:['ignore',fd,fd],env:{...process.env,TGK_HOME:root}})
+  fs.closeSync(fd);child.unref();output()
+}else if(action==='status'||action==='cancel'){
+  if(action==='cancel'&&['queued','running'].includes(q.status)){
+    fs.writeFileSync(stop,'')
+    for(const j of q.jobs)if(['running','waiting'].includes(j.status))fs.writeFileSync(path.join(job(j),'cancel'),'')
+  }
+  if(['running','queued'].includes(q.status)&&((q.manager&&!alive(q.manager))||Date.now()-q.heartbeat>45000))q.status='stale'
+  output()
+}else if(['run','hold','resume'].includes(action)){
+  if(action==='hold')output()
+  await supervise()
+  output()
+}else throw Error('unknown queue operation')
+
+async function interrupt(j,reason,exit){
+  const s=read(state(j))
+  Object.assign(s,{status:'failed',stage:'interrupted',reason,exit,heartbeat:Date.now()})
+  await write(path.join(job(j),'failure.json'),s)
+  await write(state(j),s)
+  log({job:j.id,reason,exit})
+  j.status='failed'
+}
+async function supervise(){
+  let lock=path.join(dir,'manager.lock')
+  // Never replace a lock. Concurrent recovery attempts compete for the same next generation.
+  let generation=0
+  while(fs.existsSync(lock)){
+    const owner=read(lock)
+    if(action!=='resume'||alive(owner.pid))throw Error('queue already owned')
+    lock=path.join(dir,'manager.'+(++generation)+'.lock')
+  }
+  fs.writeFileSync(lock,JSON.stringify({pid:process.pid}),{flag:'wx'})
+  try{
+    q=read(file)
+    if(!['running','queued'].includes(q.status))throw Error('queue already closed')
+    q.manager=process.pid;q.status='running';await save()
+    for(const j of q.jobs){
+      if(!['waiting','running'].includes(j.status))continue
+      const s=read(state(j))
+      if(s.id!==j.id||s.commit!==j.commit||s.tree!==j.tree||s.profile!==j.profile)throw Error('job mismatch')
+      if(['passed','failed','cancelled'].includes(s.status))j.status=s.status
+      else if(j.status==='running'||s.status==='running'){
+        if(alive(s.pid)||alive(j.pid))throw Error('previous worker still running')
+        await interrupt(j,'manager interrupted, worker missing',null)
+      }else if(fs.existsSync(stop)||fs.existsSync(path.join(job(j),'cancel'))){
+        j.status='cancelled'
+        await write(state(j),{...s,status:'cancelled',stage:'finished',heartbeat:Date.now()})
+      }else await monitor(j)
+      if(j.status==='cancelled')fs.writeFileSync(stop,'')
+      await save()
+    }
+    q.status=q.jobs.some(j=>j.status==='failed')?'failed':q.jobs.every(j=>j.status==='passed')?'passed':'cancelled'
+    if(q.status==='passed'&&q.jobs[0].profile==='ink-explore'){
+      try{execFileSync(process.execPath,[path.join(import.meta.dirname,'compare.mjs'),...q.jobs.map(j=>j.id)],
+        {env:{...process.env,TGK_HOME:root},windowsHide:true,timeout:30000})}
+      catch{q.status='failed';q.reason='comparison failed'}
+    }
+    await save();log({status:q.status})
+  }catch(e){
+    log({reason:e.message})
+    throw e
+  }
+}
+async function monitor(j){
+  // Claim before spawn. Never automatically repeat an interrupted attempt.
+  j.status='running';await save()
+  const fd=fs.openSync(path.join(job(j),'worker.log'),'a')
+  const child=spawn(process.execPath,[runner,'worker',j.id,q.repo],{cwd:job(j),windowsHide:true,
+    stdio:['ignore',fd,fd],env:{...process.env,TGK_HOME:root,TGK_VIDEO:'1',TGK_SEGMENTS:String(q.segments)}})
+  fs.closeSync(fd)
+  let ready=false,exit,killed=false
+  child.once('error',e=>{exit={error:e.code}})
+  child.once('close',(code,signal)=>{exit??={code,signal};ready=true})
+  j.pid=child.pid;log({job:j.id,pid:j.pid});await save()
+  let last=Date.now(),heartbeat
+  while(!ready){
+    const s=read(state(j))
+    for(const pending of q.jobs)if(pending.status==='waiting'&&Date.now()-read(state(pending)).heartbeat>20000){
+      const queued=read(state(pending))
+      await write(state(pending),{...queued,heartbeat:Date.now()})
+    }
+    j.elapsed=s.elapsed;j.samples=s.samples
+    if(s.heartbeat!==heartbeat){last=Date.now();heartbeat=s.heartbeat}
+    if(fs.existsSync(stop))fs.writeFileSync(path.join(job(j),'cancel'),'')
+    if(!killed&&Date.now()-last>45000){
+      killed=true;log({job:j.id,reason:'heartbeat timeout'});child.kill('SIGKILL')
+    }
+    await save()
+    if(!ready)await sleep(1000)
+  }
+  const s=read(state(j))
+  j.elapsed=s.elapsed;j.samples=s.samples;j.exit=exit
+  if(killed||exit.code!==0||s.stage!=='finished'||!['passed','failed','cancelled'].includes(s.status))
+    await interrupt(j,killed?'heartbeat timeout':'unexpected worker exit',exit)
+  else j.status=s.status
+  log({job:j.id,status:j.status,exit})
+}

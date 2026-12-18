@@ -8,12 +8,13 @@ import {fileURLToPath} from 'node:url'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {chromium} from 'playwright-core'
 import {publish} from './state.mjs'
+import {recordParts} from './segments.mjs'
 import {deadline,inspectPage,observeFrames,meter,plan,recordGame} from './probe.mjs'
 import {navigatorFor,windowsFor,incidentsFor} from './endurance.mjs'
 
 const [op,arg,folder='.',length='12',profile='page'] = process.argv.slice(2)
 const root = process.env.TGK_HOME || path.join(os.homedir(),'.traegamekit','jobs')
-const launch = ['start','hold'].includes(op)
+const launch = ['start','hold','prepare'].includes(op)
 const id = launch ? randomUUID() : arg
 const profiles=['page','ink','ink-explore','ink-idle']
 if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id||'')) throw Error('start <repo> <web-dir> [seconds] ['+profiles.join('|')+'] | status|summary|cancel <id>')
@@ -26,7 +27,7 @@ function save(s){
 const active=s=>['queued','running'].includes(s.status)
 function current(){
   const s=read()
-  if(active(s) && Date.now()-s.heartbeat>45000) s.status='stale'
+  if(active(s)&&Date.now()-s.heartbeat>45000)s.status='stale'
   return s
 }
 function summary(s){
@@ -47,7 +48,9 @@ async function start(){
   fs.mkdirSync(root,{recursive:true,mode:0o700})
   fs.mkdirSync(job,{mode:0o700})
   const s={id,commit,tree,seconds,profile,status:'queued',samples:0,elapsed:0}
+  if(op==='prepare'){s.stage='waiting';s.expectedExecutor=fingerprint()}
   await save(s)
+  if(op==='prepare'){console.log(JSON.stringify(summary(s)));return}
   const log=fs.openSync(path.join(job,'worker.log'),'a')
   const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'worker',id,repo],{
     detached:true,windowsHide:true,stdio:['ignore',log,log],cwd:job
@@ -74,14 +77,17 @@ function snapshot(repo,s){
   s.entrySha256=createHash('sha256').update(files.get('/index.html')).digest('hex')
   return files
 }
+function fingerprint(){
+  const hash=createHash('sha256')
+  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','package-lock.json'])
+    hash.update(name+'\0').update(fs.readFileSync(path.join(import.meta.dirname,name)))
+  return hash.digest('hex')
+}
 async function run(){
   const s=read()
   if(s.status!=='queued') throw Error('not queued')
-  const hash=createHash('sha256')
-  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','package-lock.json'])
-    hash.update(name+'\0').update(fs.readFileSync(path.join(import.meta.dirname,name)))
-  s.executor=hash.digest('hex')
-  let browser, ctx, page, clock
+  s.executor=fingerprint()
+  let browser, ctx, page, clock, recorder
   const ink=s.profile!=='page', measure=meter(), playMeter=meter()
   const route=s.profile.startsWith('ink-')?navigatorFor(s.profile):null
   if(route)s.navigation=route.stats
@@ -92,11 +98,13 @@ async function run(){
   s.incidents=0
   const event=(type,data={})=>fs.appendFileSync(path.join(job,'timeline.jsonl'),JSON.stringify({time:Date.now(),type,...data})+'\n')
   s.video=process.env.TGK_VIDEO==='1'
+  s.segmentSeconds=s.video&&process.env.TGK_SEGMENTS?Number(process.env.TGK_SEGMENTS):0
   if(ink)s.game={distance:0,movingSamples:0,playSamples:0,attackInputs:0,attackAnimations:0,deaths:0,respawns:0}
   s.status='running';s.pid=process.pid;s.errors=0;s.blocked=0
   const stage=name=>{s.stage=name;return save(s)}
   await stage('snapshot')
   try{
+    if(s.expectedExecutor&&s.executor!==s.expectedExecutor)throw Error('executor changed since queue preparation')
     const files=snapshot(folder,s)
     await stage('launch')
     const opts={headless:true,chromiumSandbox:process.platform==='linux'&&process.env.TGK_ISOLATED_CI!=='1'}
@@ -106,7 +114,7 @@ async function run(){
     browser=await chromium.launch(opts)
     s.browser=browser.version()
     ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:960,height:540},
-      recordVideo:s.video?{dir:job,size:{width:640,height:360}}:undefined})
+      recordVideo:s.video&&!s.segmentSeconds?{dir:job,size:{width:640,height:360}}:undefined})
     const origin='http://'+id+'.invalid'
     await ctx.routeWebSocket('**/*',ws=>ws.close())
     await ctx.route('**/*',async route=>{
@@ -132,10 +140,12 @@ async function run(){
       fs.writeFileSync(path.join(job,name),bytes)
     }
     await capture()
+    if(s.segmentSeconds)recorder=await recordParts(page,job,s.segmentSeconds)
     await stage('sampling')
     clock=performance.now()
     let nextCapture=5000
     while(sinceStart()<s.seconds*1000 && !fs.existsSync(stop)){
+      recorder?.check()
       const pulse=async()=>{
         const keys=(route?.keys??plan)(s.game?.last,s.game?.playSamples)
         lastInput=keys
@@ -209,7 +219,10 @@ async function run(){
     const number=incidents.add({ms:sinceStart(),keys:lastInput,terminal:true},s.reason)
     if(number)s.incidents=number
   }finally{
-    if(s.video&&ctx){
+    if(recorder){
+      try{s.recording=await recorder.finish(s.status==='cancelled')}
+      catch(e){s.status='failed';s.reason??=e.message;console.error(e)}
+    }else if(s.video&&ctx&&!s.segmentSeconds){
       try{
         await deadline(ctx.close(),12000,'video close')
         const file=await deadline(page.video().path(),5000,'video path')
