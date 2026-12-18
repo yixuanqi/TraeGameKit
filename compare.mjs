@@ -43,7 +43,17 @@ function read(id){
     const plan=JSON.parse(file('plan.json'))
     if(plan.commit!==state.commit)throw Error('mismatched goal plan')
     const nav=multiFor(plan,undefined,state.seconds)
-    for(const row of samples)nav.observe(row.game,[],row.ms)
+    let keys=[]
+    for(const row of events){
+      if(row.type==='input')keys=row.keys
+      if(row.type!=='sample')continue
+      nav.observe(row.game,keys,row.ms)
+      keys=[]
+    }
+    if(state.navigation?.targetAdvances!=null){
+      for(const k of ['targetAdvances','maxCoverageGapMs','maxImmobileMs','maxNoProgressMs','reroutes'])
+        if(nav.stats[k]!==state.navigation[k])throw Error('inconsistent navigation metric '+k)
+    }
     if(nav.problem()||nav.objective.first.crossed!==state.objective?.first?.crossed||
         nav.stats.eastCells!==state.navigation?.eastCells||nav.stats.activeMs!==state.navigation?.activeMs)
       throw Error('inconsistent multi-region evidence')
@@ -79,6 +89,7 @@ function table(s,name){
   return `<section><h2>${name} · ${s.seconds} 秒</h2>
     <p>探索率 ${fmt(g.initial.exploredPct)}% → ${fmt(g.last.exploredPct)}%　${s.profile==='ink-multi'?'过桥后':''}经过 ${s.navigation.uniqueCells} 格　回营 ${g.respawns} 次</p>
     ${s.profile==='ink-multi'?`<p>进入东路 ${fmt(s.objective.first.crossed/1000)} 秒　东路新增 ${s.navigation.eastCells} 格　后续有效玩法 ${fmt(s.navigation.activeMs/1000)} 秒　最长无进展 ${fmt(s.navigation.maxNoProgressMs/1000)} 秒</p>
+    ${s.navigation.targetAdvances==null?'':`<p>返程有效推进 ${fmt(s.navigation.targetAdvances)} 次　路线冷却 ${fmt(s.navigation.reroutes)} 次　最长连续低位移 ${fmt(s.navigation.maxImmobileMs/1000)} 秒　最长未新增网格 ${fmt(s.navigation.maxCoverageGapMs/1000)} 秒</p>`}
     <p>过桥后区域　${s.navigation.regions.map(esc).join('、')}。决斗和赶路阶段使用更高采样频率，整场统计包含该阶段。</p>`:''}
     <p>玩法 P95 / P99 为 ${p.p95Ms} / ${p.p99Ms} ms　最长 ${p.maxMs} ms　超过 100 ms 共 ${p.over100} 次</p>
     <div><table><thead><tr>${['采样时间（秒）','间隔数','P95','P99','最大','堆末值','堆变化','缓存块','待加载峰值'].map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>
@@ -93,7 +104,7 @@ function render(a,b){
   h1,h2{line-height:1.25}section{border-top:2px solid #157574;margin-top:2em}small{color:#576866;overflow-wrap:anywhere}
   svg{max-height:310px;width:100%;background:#e7eeea}div{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}
   th,td{text-align:right;padding:7px;border-bottom:1px solid #d6dad6}th{color:#157574}td:first-child,th:first-child{text-align:left}
-  </style><body><small>TraeGameKit　/　${a.profile==='ink-multi'?'M2.3':'M1.1'}　·　${esc(a.commit)}　·　Chrome ${esc(a.browser)}　·　录像${a.video?'开启':'关闭'}</small>
+  </style><body><small>TraeGameKit　/　${a.navigation.targetAdvances!=null?'M2.5.2':a.profile==='ink-multi'?'M2.3':'M1.1'}　·　${esc(a.commit)}　·　Chrome ${esc(a.browser)}　·　录像${a.video?'开启':'关闭'}</small>
   <h1>赤沙悬墨 · 探索与静置</h1><p>探索轨迹　绿色起点，橙色终点。跨区域、死亡或中断处断开。避障转向 ${a.navigation.detours} 次。</p>
   ${map(a.samples)}${table(a,'探索')}${table(b,'静置')}
   <p>以采样结束时间划分 15 秒窗口。只汇总相邻两次均在玩法中的 rAF 间隔，单位为 ms。JS 堆以 MiB 计，缓存与待加载数量取自游戏采样。末窗可能不足 15 秒。单次对照无法判定内存泄漏。</p>

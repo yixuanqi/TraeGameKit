@@ -84,6 +84,8 @@ else if(action==='start'){
       deaths:s.game?.deaths,respawns:s.game?.respawns,exploredPct:s.game?.last?.exploredPct,
       cells:s.navigation?.uniqueCells,eastCells:s.navigation?.eastCells,activeMs:s.navigation?.activeMs,
       returnAttempts:s.navigation?.returnAttempts,reentries:s.navigation?.reentries,
+      phase:s.navigation?.phase,reroutes:s.navigation?.reroutes,targetAdvances:s.navigation?.targetAdvances,
+      maxImmobileMs:s.navigation?.maxImmobileMs,maxCoverageGapMs:s.navigation?.maxCoverageGapMs,
       maxNoProgressMs:s.navigation?.maxNoProgressMs,stalled:s.navigation?.stalled,
       simulationStalled:s.navigation?.simulationStalled,incidents:s.incidents,p99Ms:s.playPerformance?.p99Ms}
     if(j.status==='running'&&(!Number.isFinite(s.heartbeat)||Date.now()-s.heartbeat>45000)){
