@@ -1,1 +1,13 @@
-{"name":"trae-game-kit","private":true,"version":"0.0.1","type":"module","engines":{"node":">=22"},"scripts":{"test":"node --test test.mjs","probe":"node runner.mjs"},"dependencies":{"playwright-core":"1.56.1"}}
+{
+  "name": "trae-game-kit",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "test": "node --test test.mjs",
+    "probe": "node runner.mjs",
+    "verify:local": "npm test && node --test planet/host.test.mjs && npm --prefix planet run build && npm --prefix planet run check && node planet/verify.mjs --run . fixture 6 page"
+  },
+  "dependencies": {"playwright-core": "1.56.1"}
+}
