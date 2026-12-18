@@ -3,7 +3,7 @@ import {meter,plan} from './probe.mjs'
 const directions=[['KeyD',1,0],['KeyS',0,1],['KeyA',-1,0],['KeyW',0,-1]]
 const cell=(p,dx=0,dy=0)=>[p.region,Math.floor(p.x/256)+dx,Math.floor(p.y/256)+dy].join('/')
 
-export function navigatorFor(profile){
+export function navigatorFor(profile,{east=false}={}){
   const idle=profile==='ink-idle'
   const visits=new Map(),blocked=new Map()
   const graph=new Map(),recent=[],hazards=[]
@@ -43,10 +43,10 @@ export function navigatorFor(profile){
     if(p?.phase!=='play')return plan(p,n)
     if(idle)return []
     const at=cell(p),free=k=>!(blocked.get(at+k)>steps)
-    const plateau=p.region==='plateau'&&!p.inCave&&Number.isFinite(p.bossHp)
+    const plateau=east&&p.region==='plateau'&&!p.inCave&&Number.isFinite(p.bossHp)
     const combat=plateau&&p.bossAwake&&p.bossHp>0&&p.x>12500
     const move=k=>{
-      if(p.hp<=45&&p.gourds>0&&steps>=nextDrink){
+      if(plateau&&p.hp<=45&&p.gourds>0&&steps>=nextDrink){
         nextDrink=steps+6
         return [k,'KeyQ']
       }

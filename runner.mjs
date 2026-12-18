@@ -89,7 +89,8 @@ async function run(){
   s.executor=fingerprint()
   let browser, ctx, page, clock, recorder
   const ink=s.profile!=='page', measure=meter(), playMeter=meter()
-  const route=s.profile.startsWith('ink-')?navigatorFor(s.profile):null
+  s.eastExperiment=s.profile==='ink-explore'&&process.env.TGK_EAST==='1'
+  const route=s.profile.startsWith('ink-')?navigatorFor(s.profile,{east:s.eastExperiment}):null
   if(route)s.navigation=route.stats
   const windows=windowsFor(row=>fs.appendFileSync(path.join(job,'windows.jsonl'),JSON.stringify(row)+'\n'))
   const incidents=incidentsFor(r=>fs.writeFileSync(path.join(job,'incident-'+r.number+'.json'),JSON.stringify(r)))

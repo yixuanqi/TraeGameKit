@@ -125,7 +125,7 @@ async function monitor(j){
   j.status='running';await save()
   const fd=fs.openSync(path.join(job(j),'worker.log'),'a')
   const child=spawn(process.execPath,[runner,'worker',j.id,q.repo],{cwd:job(j),windowsHide:true,
-    stdio:['ignore',fd,fd],env:{...process.env,TGK_HOME:root,TGK_VIDEO:'1',TGK_SEGMENTS:String(q.segments)}})
+    stdio:['ignore',fd,fd],env:{...process.env,TGK_HOME:root,TGK_VIDEO:'1',TGK_EAST:'0',TGK_SEGMENTS:String(q.segments)}})
   fs.closeSync(fd)
   let ready=false,exit,killed=false
   child.once('error',e=>{exit={error:e.code}})
