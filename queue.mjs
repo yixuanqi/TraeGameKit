@@ -32,13 +32,13 @@ let q
 const output=()=>console.log(JSON.stringify({...q,repo:undefined}))
 const save=async()=>{q.heartbeat=Date.now();await write(file,q)}
 if(create){
-  if(!['page','ink'].includes(mode))throw Error('expected ink or page')
+  if(!['page','ink','multi'].includes(mode))throw Error('expected ink, multi or page')
   const repo=fs.realpathSync(arg)
   const segments=Number(process.env.TGK_SEGMENTS||30)
   if(!Number.isInteger(segments)||segments<2||segments>300)throw Error('invalid segment duration')
   execFileSync('ffmpeg',['-version'],{windowsHide:true,stdio:'ignore'})
   fs.mkdirSync(dir,{recursive:true})
-  const jobs=(mode==='page'?['page','page']:['ink-explore','ink-idle']).map(profile=>{
+  const jobs=(mode==='page'?['page','page']:[mode==='multi'?'ink-multi':'ink-explore','ink-idle']).map(profile=>{
     const row=JSON.parse(execFileSync(process.execPath,[runner,'prepare',repo,folder,seconds,profile],
       {windowsHide:true,env:{...process.env,TGK_HOME:root}}))
     return {...row,status:'waiting'}
@@ -64,6 +64,21 @@ else if(action==='start'){
     for(const j of q.jobs)if(['running','waiting'].includes(j.status))fs.writeFileSync(path.join(job(j),'cancel'),'')
   }
   if(['running','queued'].includes(q.status)&&((q.manager&&!alive(q.manager))||Date.now()-q.heartbeat>45000))q.status='stale'
+  // Read-through only. The owner alone can change the persisted queue.
+  if(action==='status')for(const j of q.jobs){
+    if(j.status==='waiting')continue
+    const s=read(state(j))
+    if(s.id!==j.id||s.profile!==j.profile||s.commit!==j.commit||s.tree!==j.tree)throw Error('job mismatch')
+    j.elapsed=s.elapsed;j.samples=s.samples
+    j.progress={seconds:s.seconds,stage:s.objective?.stage??s.stage,region:s.game?.last?.region,
+      deaths:s.game?.deaths,respawns:s.game?.respawns,exploredPct:s.game?.last?.exploredPct,
+      cells:s.navigation?.uniqueCells,eastCells:s.navigation?.eastCells,activeMs:s.navigation?.activeMs,
+      maxNoProgressMs:s.navigation?.maxNoProgressMs,stalled:s.navigation?.stalled,
+      simulationStalled:s.navigation?.simulationStalled,incidents:s.incidents,p99Ms:s.playPerformance?.p99Ms}
+    if(j.status==='running'&&(!Number.isFinite(s.heartbeat)||Date.now()-s.heartbeat>45000)){
+      j.status='stale';q.status='stale'
+    }
+  }
   output()
 }else if(['run','hold','resume'].includes(action)){
   if(action==='hold')output()
@@ -109,7 +124,7 @@ async function supervise(){
       await save()
     }
     q.status=q.jobs.some(j=>j.status==='failed')?'failed':q.jobs.every(j=>j.status==='passed')?'passed':'cancelled'
-    if(q.status==='passed'&&q.jobs[0].profile==='ink-explore'){
+    if(q.status==='passed'&&['ink-explore','ink-multi'].includes(q.jobs[0].profile)){
       try{execFileSync(process.execPath,[path.join(import.meta.dirname,'compare.mjs'),...q.jobs.map(j=>j.id)],
         {env:{...process.env,TGK_HOME:root},windowsHide:true,timeout:30000})}
       catch{q.status='failed';q.reason='comparison failed'}
