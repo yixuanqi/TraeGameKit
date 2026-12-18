@@ -21,13 +21,16 @@ export async function verifyCard(html,result,r,readState){
     await page.exposeFunction('readProbeState',readState)
     const url='https://tgk-local.invalid/'
     await page.route(url,route=>route.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':"worker-src 'none'"},
-      body:'<iframe sandbox="allow-scripts" width="800" height="500"></iframe>'}))
+      body:'<iframe sandbox="allow-scripts" width="800" height="0"></iframe>'}))
     await page.goto(url)
     await page.addScriptTag({content:bundle.outputFiles[0].text})
     await page.evaluate(async html=>{
       const {AppBridge,PostMessageTransport}=window.bridgeSDK
       const frame=document.querySelector('iframe')
       const bridge=new AppBridge(null,{name:'tgk-local-test',version:'1'},{serverTools:{}})
+      bridge.onsizechange=({height})=>{
+        if(Number.isFinite(height)&&height>0)frame.height=String(Math.ceil(height))
+      }
       bridge.oncalltool=({name})=>{
         if(name!=='read_state')throw Error('Unexpected UI tool')
         return window.readProbeState()
@@ -41,6 +44,16 @@ export async function verifyCard(html,result,r,readState){
     await page.evaluate(reply=>window.deliver(reply),result)
     const out=card.locator('#output[data-received="1"]')
     await out.waitFor()
+    // A host with no initial card height must receive a usable size, including after reflow.
+    const checkHeight=()=>out.evaluate(async node=>{
+      const doc=node.ownerDocument, win=doc.defaultView
+      for(let n=0;n<60;n++){
+        if(win.innerHeight>0&&doc.documentElement.scrollHeight<=win.innerHeight+1)return
+        await new Promise(resolve=>win.requestAnimationFrame(resolve))
+      }
+      throw Error('No usable card height from AppBridge')
+    })
+    await checkHeight()
     for(const key of ['id','commit','tree','samples','elapsed','profile']){
       assert.equal(await card.locator('#'+key).textContent(),String(r[key]),key)
     }
@@ -49,6 +62,7 @@ export async function verifyCard(html,result,r,readState){
     const details=card.locator('details')
     await details.locator('summary').click()
     await page.locator('iframe').evaluate(frame=>frame.width='320')
+    await checkHeight()
     assert.ok(await out.evaluate(node=>node.ownerDocument.documentElement.scrollWidth<=node.ownerDocument.documentElement.clientWidth),'card overflow')
     assert.ok((await card.locator('#prompt').textContent()).includes(r.id))
     // Exercise status transitions locally, never submit synthetic cases to the hosted app.
