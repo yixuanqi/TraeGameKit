@@ -47,6 +47,13 @@ try{
   const report=read(id)
   const reply=await tool('present_probe',report)
   assert.deepEqual(reply.result?.structuredContent?.report,report)
+  const textReceipt=await tool('present_probe_json',{json:JSON.stringify(report)})
+  assert.deepEqual(textReceipt.result?.structuredContent?.report,report)
+  assert.equal(tools.find(t=>t.name==='present_probe_json')._meta.ui.resourceUri,tools.find(t=>t.name==='present_probe')._meta.ui.resourceUri)
+  for(const json of ['{','null','[]',JSON.stringify({...report,samples:'12'}),JSON.stringify({...report,elapsed:0}),JSON.stringify({...report,path:'forbidden'}),' '.repeat(1025)]){
+    const invalid=await tool('present_probe_json',{json})
+    assert.ok(invalid.error||invalid.result?.isError,'invalid JSON receipt accepted')
+  }
   console.log('MCP receipt OK',report)
   for(const invalid of [{...report,source:'forbidden'},{...report,status:'passed',samples:0}]){
     const r=await tool('present_probe',invalid)

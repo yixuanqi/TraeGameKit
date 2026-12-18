@@ -20,4 +20,4 @@ mcp-servers: [game-probe]
 
 用户明确要求耐久配对且独立桌面已就绪时，在工具根目录执行 node desktop.mjs submit "<已授权工程绝对路径>" 3600。时长按用户指定秒数，最长每组 3600 秒。只提交一次，回执不明先检查，禁止重复启动。使用 node queue.mjs status <队列编号> 和每项 runner.mjs status 分别核验。队列编号不能交给 present_probe。宿主内 CLI 与普通用户桌面分开报告，缺少独立窗口时明确说明。详情见 M2.md。
 
-新会话收到编号后在同一设备、账号和 TGK_HOME 下执行 node runner.mjs summary <id>。只有用户明确同意回传摘要才把该 JSON 对象原样传给 present_probe，逐字段核对回执。否则只在本地展示。无结果、摘要不符或状态 stale 均不能算通过。passed 仅代表对应模式在本次时长内满足采样条件。取消使用 node runner.mjs cancel <id> 并核对最终状态。
+新会话收到编号后在同一设备、账号和 TGK_HOME 下执行 node runner.mjs summary <id>。只有用户明确同意回传指定任务摘要时，才核对输出仅含 id、commit、tree、profile、status、samples、elapsed 和可选 version。优先调用 present_probe_json，唯一参数 json 为上述单行 JSON 原文字符串，内部数字不加引号。不要传入 status 命令的完整输出。旧版只有 present_probe 时使用原始对象和整数，逐字段核对回执。区分工具成功与界面显示。否则只在本地展示。无结果、摘要不符或状态 stale 均不能算通过。passed 仅代表对应模式在本次时长内满足采样条件。取消使用 node runner.mjs cancel <id> 并核对最终状态。
