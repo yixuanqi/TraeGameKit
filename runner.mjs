@@ -9,6 +9,7 @@ import {setTimeout as sleep} from 'node:timers/promises'
 import {chromium} from 'playwright-core'
 import {publish} from './state.mjs'
 import {recordParts} from './segments.mjs'
+import {beginProfile} from './profile.mjs'
 import {goalFor,compilePlan} from './goal.mjs'
 import {multiFor} from './multi.mjs'
 import {patrol,animationBreakdown} from './cost.mjs'
@@ -82,7 +83,7 @@ function snapshot(repo,s){
 }
 function fingerprint(){
   const hash=createHash('sha256')
-  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','goal.mjs','multi.mjs','cost.mjs','package-lock.json'])
+  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','goal.mjs','multi.mjs','cost.mjs','profile.mjs','package-lock.json'])
     hash.update(name+'\0').update(fs.readFileSync(path.join(import.meta.dirname,name)))
   return hash.digest('hex')
 }
@@ -90,7 +91,8 @@ async function run(){
   const s=read()
   if(s.status!=='queued') throw Error('not queued')
   s.executor=fingerprint()
-  let browser, ctx, page, clock, recorder
+  let browser, ctx, page, clock, recorder,finishProfile
+  s.profileCPU=process.env.TGK_CPU==='1'&&!s.expectedExecutor
   const ink=s.profile!=='page', measure=meter(), playMeter=meter()
   s.eastExperiment=s.profile==='ink-explore'&&process.env.TGK_EAST==='1'
   const multi=s.profile==='ink-multi',goal=multi||s.profile==='ink-goal'
@@ -164,6 +166,10 @@ async function run(){
     const browserTime=await page.evaluate(()=>performance.now())
     const offset=(t0+sinceStart())/2-browserTime
     event('sync',{offset,rtt:sinceStart()-t0})
+    if(s.profileCPU){
+      if(s.seconds>300)throw Error('CPU diagnostics limited to 300s to bound profile size')
+      finishProfile=await deadline(beginProfile(page,sinceStart),10000,'profile start')
+    }
     let nextCapture=5000
     while(sinceStart()<s.seconds*1000 && !fs.existsSync(stop)){
       recorder?.check()
@@ -266,6 +272,10 @@ async function run(){
     const number=incidents.add({ms:sinceStart(),keys:lastInput,terminal:true},s.reason)
     if(number)s.incidents=number
   }finally{
+    if(finishProfile){
+      try{await deadline(finishProfile(job),20000,'profile stop')}
+      catch(e){s.status='failed';s.reason??='profile failed';console.error(e)}
+    }
     if(recorder){
       try{s.recording=await recorder.finish(s.status==='cancelled')}
       catch(e){s.status='failed';s.reason??=e.message;console.error(e)}

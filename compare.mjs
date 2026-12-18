@@ -6,6 +6,7 @@ import {pathToFileURL} from 'node:url'
 import {multiFor,multiProblem} from './multi.mjs'
 
 export function checkPair(a,b){
+  if(a.profileCPU||b.profileCPU)throw Error('CPU diagnostic cannot be a baseline')
   if(!['ink-explore','ink-multi'].includes(a.profile)||b.profile!=='ink-idle')throw Error('expected exploration then ink-idle')
   if(a.profile==='ink-multi'){
     const reason=multiProblem(a.objective,a.navigation,a.seconds)

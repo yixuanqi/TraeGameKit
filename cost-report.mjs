@@ -52,7 +52,7 @@ const jobs=ids.map(id=>{
 if(jobs.length>1){
   const modes=new Set()
   for(const {s,metrics} of jobs){
-    if(s.profile!=='ink-cost'||s.status!=='passed'||s.elapsed<s.seconds||s.game.deaths||!Number.isFinite(metrics.bridgeMaxMs)||
+    if(s.profileCPU||s.profile!=='ink-cost'||s.status!=='passed'||s.elapsed<s.seconds||s.game.deaths||!Number.isFinite(metrics.bridgeMaxMs)||
       !s.game.movingSamples||s.periodicShots!==Boolean(metrics.shots)||s.video!==Boolean(s.recording?.frames))
       throw Error('invalid patrol')
     for(const k of ['commit','tree','entrySha256','browser','executor','seconds'])
