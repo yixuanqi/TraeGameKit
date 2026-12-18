@@ -1,3 +1,39 @@
-<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TraeGameKit</title><style>body{font:16px/1.65 system-ui;background:#102128;color:#e8ece7;margin:7%}b{color:#81dfc2}main{margin-top:2em}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:1em;background:#20343b;border-radius:12px}</style>
-<body><b>TraeGameKit　/　测试回执</b><main><h2>本地游戏测试</h2><pre id="output">正在连接</pre><p>摘要由当前会话提供，仅供核对。页面响应采样通过不代表游戏已经通关或不存在卡顿。</p></main><!-- TRAE_PAGE_ENTRY --></body></html>
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraeGameKit · 测试回执</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d191e;color:#edf6f5;font:14px/1.65 system-ui,sans-serif;color-scheme:dark}
+main{max-width:760px;margin:auto;padding:clamp(14px,4vw,32px)}
+header,section,footer{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{color:#83e2ca;font-weight:700}header span,small,footer,dt{color:#a4bcc0;font-size:12px;font-weight:400}
+header span{margin-left:auto}svg{width:26px;height:26px}
+article{margin:20px 0 12px;padding:clamp(14px,3vw,24px);border:1px solid #2d454b;background:#15272d;border-radius:16px}
+h1{font-size:22px;line-height:1.4;margin:0}p{color:#c2d5d9;margin:10px 0}
+#jobStatus{color:#8cdefc}#jobStatus[data-status=passed]{color:#82e2be}#jobStatus:is([data-status=failed],[data-status=stale]){color:#ffad91}
+#profile{font:13px monospace;color:#ccdadb}#source{margin-left:auto;color:#b8cfca}
+dl{margin:14px 0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+dl div{background:#0e1f24;border-radius:10px;padding:10px 14px}
+dd{font:600 24px/1.5 system-ui;font-variant-numeric:tabular-nums;margin:0;overflow-wrap:anywhere}
+summary{cursor:pointer;color:#83e2ca;padding:8px 0}
+code{display:block;overflow-wrap:anywhere;font-size:13px;margin:2px 0 8px;color:#e2edee}
+#prompt{padding:10px 12px;background:#20373c;border-radius:8px;overflow-wrap:anywhere;user-select:all}
+footer{line-height:1.5}ol{padding-left:1.5em;color:#c7d9dc}li{padding:4px 0}li::marker{color:#83e2ca}
+</style></head><body><main>
+<header><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M1 12h5l3-8 5 16 3-8h6"/></svg>TraeGameKit<span>本地游戏测试</span></header>
+<article aria-live="polite">
+<section><h1 id="jobStatus">正在连接</h1><span id="profile"></span><small id="source"></small></section>
+<div id="empty" hidden><ol>
+<li>在项目会话中指定游戏目录和测试版本。</li>
+<li>让 Agent 启动本地测试，记下任务编号。</li>
+<li>确认允许回传摘要后，在这里核对结果。</li></ol></div>
+<div id="output" hidden>
+<dl><div><dt>已运行（秒）</dt><dd id="elapsed"></dd></div><div><dt>采样数</dt><dd id="samples"></dd></div></dl>
+<p id="advice"></p><small>任务编号</small><code id="id"></code>
+<details><summary>核对版本与产物指纹</summary>
+<small id="base"></small><code id="commit"></code><small id="kind"></small><code id="tree"></code></details>
+<p>可复制给项目 Agent</p><div id="prompt"></div>
+</div></article>
+<footer>这里显示会话回传的摘要，不会自动刷新。源码、日志和录像保留在本机。</footer>
+</main><!-- TRAE_PAGE_ENTRY --></body></html>

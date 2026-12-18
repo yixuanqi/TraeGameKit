@@ -1,11 +1,45 @@
 import { mountApp } from '@byted-trae/trae-app-kit/web'
 import { state } from '../shared/schema.js'
-const out=document.getElementById('output')!
+
+const get=(id:string)=>document.getElementById(id)!
+const status=get('jobStatus'), out=get('output'), empty=get('empty')
+const labels={
+  queued:['等待执行','尚未开始采样。请核对队列和前置任务。'],
+  running:['采样中','这是上次回传的进度。请用任务编号确认心跳和采样数仍在增长。'],
+  passed:['本次检查通过','仅覆盖本次模式与时长。完整耐久验收还需核对场景覆盖和对照组。'],
+  failed:['检查失败','请保留现场，先区分执行器异常、探索停滞和游戏性能问题。'],
+  cancelled:['已取消','任务未完成。已有采样不能代替完整验收。'],
+  stale:['任务失联','请核对管理器和工作进程。确认原任务退出前不要重复启动。']
+}
+function clear(message:string){
+  out.hidden=true
+  delete out.dataset.received
+  delete status.dataset.status
+  get('profile').textContent=get('source').textContent=''
+  status.textContent=message
+}
 mountApp({name:'game-probe',version:'0.0.1',state,
   render({report:r}){
-    if(!r){if(!out.dataset.received)out.textContent='请在本地项目会话里运行 TraeGameKit，按任务编号回传摘要。';return}
-    out.dataset.received='1'
+    if(!r){
+      if(!out.dataset.received){clear('等待任务摘要');empty.hidden=false}
+      return
+    }
+    empty.hidden=true
     const work=r.version==='workspace'
-    out.textContent=[r.status+' · '+r.profile,r.elapsed+' 秒 / '+r.samples+' 个样本','任务 '+r.id,(work?'工作区基于 ':'提交 ')+r.commit,(work?'快照 SHA-256 ':'产物树 ')+r.tree].join('\n')
-  },onError(){out.textContent='连接失败，请核对宿主和登录状态。'}
+    const [title,advice]=labels[r.status]
+    status.dataset.status=r.status
+    status.textContent=title
+    get('advice').textContent=advice
+    get('source').textContent=work?'工作区快照':r.version==='commit'?'Git 提交':'版本类型未知'
+    get('base').textContent=work?'基线提交':'提交'
+    get('kind').textContent=work?'快照 SHA-256':r.version?'产物树':'产物标识'
+    for(const k of ['profile','id','samples','elapsed','commit','tree'] as const)get(k).textContent=String(r[k])
+    const next=r.status==='failed'?'只读分析失败前后的时间线与取证，列出复现条件、可证实原因和修复建议。':
+      r.status==='stale'?'只读检查进程、心跳与已保存的证据，不重启任务。':
+      r.status==='passed'?'核对验收覆盖范围与未验证项。':'核对当前进度和终态。'
+    get('prompt').textContent='在本机查询任务 '+r.id+'，确认产物标识为 '+r.tree+'。'+next+'不要上传原始数据。'
+    out.hidden=false
+    out.dataset.received='1'
+  },
+  onError(){empty.hidden=true;clear('连接失败，请核对宿主和登录状态')}
 })

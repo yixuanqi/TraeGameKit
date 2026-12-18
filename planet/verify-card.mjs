@@ -37,12 +37,28 @@ export async function verifyCard(html,result,r,readState){
       frame.srcdoc=html
     },html)
     const card=page.frameLocator('iframe')
-    await card.getByText('请在本地项目会话里运行 TraeGameKit',{exact:false}).waitFor()
+    await card.getByText('等待任务摘要',{exact:true}).waitFor()
     await page.evaluate(reply=>window.deliver(reply),result)
     const out=card.locator('#output[data-received="1"]')
-    assert.equal(await out.innerText(),[
-      r.status+' · '+r.profile,r.elapsed+' 秒 / '+r.samples+' 个样本',
-      '任务 '+r.id,(r.version==='workspace'?'工作区基于 ':'提交 ')+r.commit,(r.version==='workspace'?'快照 SHA-256 ':'产物树 ')+r.tree].join('\n'))
+    await out.waitFor()
+    for(const key of ['id','commit','tree','samples','elapsed','profile']){
+      assert.equal(await card.locator('#'+key).textContent(),String(r[key]),key)
+    }
+    assert.equal(await card.locator('#jobStatus').getAttribute('data-status'),r.status)
+    assert.equal(await card.locator('#source').textContent(),r.version==='workspace'?'工作区快照':r.version==='commit'?'Git 提交':'版本类型未知')
+    const details=card.locator('details')
+    await details.locator('summary').click()
+    await page.locator('iframe').evaluate(frame=>frame.width='320')
+    assert.ok(await out.evaluate(node=>node.ownerDocument.documentElement.scrollWidth<=node.ownerDocument.documentElement.clientWidth),'card overflow')
+    assert.ok((await card.locator('#prompt').textContent()).includes(r.id))
+    // Exercise status transitions locally, never submit synthetic cases to the hosted app.
+    for(const [status,label] of Object.entries({running:'采样中',stale:'任务失联',failed:'检查失败',cancelled:'已取消',queued:'等待执行'})){
+      const update={...result,structuredContent:{report:{...r,status}}}
+      await page.evaluate(reply=>window.deliver(reply),update)
+      await card.getByText(label,{exact:true}).waitFor()
+      assert.equal(await card.locator('#jobStatus').getAttribute('data-status'),status)
+      assert.ok(!(await out.innerText()).includes('本次检查通过'))
+    }
     assert.deepEqual(errors,[])
   }finally{await browser.close()}
 }
