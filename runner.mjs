@@ -7,6 +7,7 @@ import {execFileSync, spawn} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {chromium} from 'playwright-core'
+import {deadline,inspectPage,observeFrames,meter,plan,recordGame} from './probe.mjs'
 
 const [op,arg,folder='.',length='12',profile='page'] = process.argv.slice(2)
 const root = process.env.TGK_HOME || path.join(os.homedir(),'.traegamekit','jobs')
@@ -73,67 +74,118 @@ function snapshot(repo,s){
 async function run(){
   const s=read()
   if(s.status!=='queued') throw Error('not queued')
-  let browser, clock, limit
+  let browser, ctx, page, clock
+  const ink=s.profile==='ink', measure=meter(), playMeter=meter()
+  const event=(type,data={})=>fs.appendFileSync(path.join(job,'timeline.jsonl'),JSON.stringify({time:Date.now(),type,...data})+'\n')
+  s.video=process.env.TGK_VIDEO==='1'
+  if(ink)s.game={distance:0,movingSamples:0,playSamples:0,attackInputs:0,attackAnimations:0,deaths:0,respawns:0}
   s.status='running';s.pid=process.pid;s.errors=0;s.blocked=0
-  save(s)
+  const stage=name=>{s.stage=name;save(s)}
+  stage('snapshot')
   try{
     const files=snapshot(folder,s)
+    stage('launch')
     const opts={headless:true,chromiumSandbox:process.platform==='linux'&&process.env.TGK_ISOLATED_CI!=='1'}
     if(process.env.TGK_ISOLATED_CI==='1') opts.args=['--use-gl=angle','--use-angle=swiftshader','--in-process-gpu']
     if(process.env.TGK_BROWSER) opts.executablePath=process.env.TGK_BROWSER
     else opts.channel=process.env.TGK_CHANNEL||'chrome'
     browser=await chromium.launch(opts)
     s.browser=browser.version()
-    const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:960,height:540}})
+    ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:960,height:540},
+      recordVideo:s.video?{dir:job,size:{width:640,height:360}}:undefined})
     const origin='http://'+id+'.invalid'
     await ctx.routeWebSocket('**/*',ws=>ws.close())
     await ctx.route('**/*',async route=>{
       try{
         const u=new URL(route.request().url())
         const key=decodeURIComponent(u.pathname)
-        if(u.origin!==origin||!files.has(key)){s.blocked++;return await route.abort()}
+        if(u.origin!==origin||!files.has(key)){s.blocked++;event('blocked',{kind:route.request().resourceType()});return await route.abort()}
         await route.fulfill({body:files.get(key),contentType:mime[key.split('.').pop()]||'application/octet-stream'})
       }catch{await route.abort().catch(()=>{})}
     })
-    const page=await ctx.newPage()
-    page.on('pageerror',e=>{s.errors++;console.error(e.message.slice(0,300))})
+    page=await ctx.newPage()
+    await page.addInitScript(observeFrames)
+    page.on('pageerror',e=>{s.errors++;event('pageerror',{message:e.message.slice(0,300)})})
+    page.on('crash',()=>{s.errors++;event('crash')})
     page.setDefaultTimeout(6000)
-    const response=await page.goto(origin+'/index.html',{timeout:30000})
+    event('load',{commit:s.commit,profile:s.profile,video:s.video})
+    stage('load')
+    const response=await page.goto(origin+'/index.html'+(ink?'?debug=1':''),{timeout:30000})
     if(!response?.ok())throw Error('entry failed')
-    s.title=await page.title()
-    if(s.profile==='ink'){
-      await page.locator('canvas').first().waitFor({state:'attached'})
-      await page.keyboard.press('Enter')
-      await page.waitForTimeout(900)
-      if(await page.locator('#lore-scroll.visible').count()) await page.keyboard.press('Escape')
+    s.title=await deadline(page.title(),7000,'title')
+    const capture=async(name='before.jpg')=>{
+      const bytes=await page.screenshot({type:'jpeg',quality:65,timeout:5000})
+      fs.writeFileSync(path.join(job,name),bytes)
     }
+    await capture()
+    stage('sampling')
     clock=Date.now()
+    let nextCapture=clock+5000
     while(Date.now()-clock<s.seconds*1000 && !fs.existsSync(stop)){
-      const key=['KeyD','KeyS','KeyA','KeyW'][s.samples%4]
       const pulse=async()=>{
-        if(s.profile==='ink'){await page.keyboard.down(key);await page.keyboard.press('Space')}
-        await sleep(500)
-        if(s.profile==='ink')await page.keyboard.up(key)
-        const frame=await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve({
-          title:document.title,canvas:document.querySelectorAll('canvas').length,
-          version:document.querySelector('meta[name="game-version"]')?.content||null
-        }))))
-        if(frame.title!==s.title || (s.profile==='ink'&&!frame.canvas))throw Error('page changed unexpectedly')
-        s.version=frame.version
+        const keys=plan(s.game?.last,s.game?.playSamples)
+        if(keys.length){
+          event('input',{keys})
+          if(keys[0]==='Enter'||keys[0]==='Escape')await page.keyboard.press(keys[0])
+          else{
+            await page.keyboard.down(keys[0])
+            if(keys[1])await page.keyboard.press(keys[1])
+          }
+        }
+        let attack
+        if(keys.includes('KeyJ')){
+          await sleep(135)
+          attack=await page.evaluate(()=>window.__GAME_TEST__.getState().hero?.animState)
+        }
+        await sleep(keys.includes('KeyJ')?365:500)
+        if(keys[0]?.startsWith('Key'))await page.keyboard.up(keys[0])
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)))
+        const frame=await page.evaluate(inspectPage,ink)
+        if(attack)frame.ink.attack=attack
+        return {keys,frame}
       }
-      try{await Promise.race([pulse(),new Promise((_,reject)=>{limit=setTimeout(()=>reject(Error('probe timeout')),7000)})])}
-      finally{clearTimeout(limit)}
-      s.samples++;s.elapsed=Math.floor((Date.now()-clock)/1000);save(s)
+      const {keys,frame}=await deadline(pulse(),7000,'probe')
+      if(frame.title!==s.title)throw Error('page changed unexpectedly')
+      s.version=frame.version
+      s.performance=measure(frame.deltas,frame.heap)
+      if(ink){
+        if(frame.ink.phase==='defeat'&&s.game.last?.phase!=='defeat')await capture('defeat.jpg')
+        if(s.game.last?.phase==='play'&&frame.ink.phase==='play')
+          s.playPerformance=playMeter(frame.deltas,frame.heap)
+        recordGame(s.game,frame.ink)
+        if(keys.includes('KeyJ'))s.game.attackInputs++
+      }
+      s.samples++;s.elapsed=Math.floor((Date.now()-clock)/1000)
+      event('sample',{n:s.samples,elapsed:s.elapsed,game:frame.ink,heap:frame.heap,
+        gapsMs:frame.deltas.map(d=>Math.round(d*10)/10)})
+      save(s)
+      if(Date.now()>=nextCapture){await capture();nextCapture=Date.now()+5000}
     }
     if(fs.existsSync(stop))s.status='cancelled'
     else{
       await page.screenshot({path:path.join(job,'last.png'),timeout:5000})
-      s.status=s.samples>0&&!s.errors&&!s.blocked?'passed':'failed'
+      if(!s.samples||!s.performance.frames)throw Error('no frame samples')
+      if(s.errors||s.blocked)throw Error('page error or blocked request')
+      if(ink&&(s.game.movingSamples<2||s.game.distance<10))throw Error('insufficient gameplay movement')
+      if(ink&&(s.game.awaitingRespawn||s.game.last.phase!=='play'||s.game.playSamples<s.samples/2))throw Error('gameplay interrupted')
+      s.status='passed'
     }
-  }catch(e){console.error(e);s.status='failed';s.reason=e.message.split('\n')[0].slice(0,160)}
-  finally{
+  }catch(e){
+    console.error(e);s.status='failed';s.reason=e.message.split('\n')[0].slice(0,160)
+    event('failure',{reason:s.reason})
+  }finally{
+    if(s.video&&ctx){
+      try{
+        await deadline(ctx.close(),12000,'video close')
+        const file=await deadline(page.video().path(),5000,'video path')
+        if(!fs.statSync(file).size)throw Error('empty recording')
+        fs.renameSync(file,path.join(job,'recording.webm'))
+      }catch(e){s.status='failed';s.reason??='video finalization failed';console.error(e)}
+    }
     await browser?.close().catch(()=>{})
-    save(s)
+    event('end',{status:s.status})
+    if(s.status==='failed')fs.writeFileSync(path.join(job,'failure.json'),JSON.stringify(s,null,2))
+    stage('finished')
   }
 }
 if(launch)start()
