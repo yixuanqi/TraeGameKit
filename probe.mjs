@@ -26,13 +26,15 @@ export function inspectPage(ink){
   if(!document.querySelector('canvas'))throw Error('missing game canvas')
   const bridge=window.__GAME_TEST__
   if(bridge?.gameId!=='ink-lab')throw Error('ink-lab observation bridge unavailable; use page for black-box checks')
-  const {ui,hero,world,mapFog,frameCount}=bridge.getState()
+  const {ui,hero,world,mapFog,frameCount,streaming,memory}=bridge.getState()
   const phase=document.body.classList.contains('intro-active')?'intro':
     ui.cutsceneActive?'cutscene':ui.onTitleScreen?'title':
     ui.modalOpen&&ui.duelResult==='lose'&&hero?.hp===0?'defeat':ui.modalOpen?'modal':
     ui.paused||ui.mapOpen||ui.scenicResting?'paused':!hero?'loading':hero.hp<=0?'dead':'play'
   frame.ink={phase,gameFrame:frameCount,x:hero?.x,y:hero?.y,hp:hero?.hp,animation:hero?.animState,
-    region:world?.region,exploredPct:mapFog?.exploredPct}
+    region:world?.region,exploredPct:mapFog?.exploredPct,cachedChunks:streaming?.cachedChunks,
+    pendingChunks:streaming?.pendingChunks,bakeMs:streaming?.lastFrameBakeMs,
+    canvasMB:memory?.totalGpuCanvasMB}
   return frame
 }
 

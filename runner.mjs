@@ -7,18 +7,21 @@ import {execFileSync, spawn} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {chromium} from 'playwright-core'
+import {publish} from './state.mjs'
 import {deadline,inspectPage,observeFrames,meter,plan,recordGame} from './probe.mjs'
+import {navigatorFor,windowsFor,incidentsFor} from './endurance.mjs'
 
 const [op,arg,folder='.',length='12',profile='page'] = process.argv.slice(2)
 const root = process.env.TGK_HOME || path.join(os.homedir(),'.traegamekit','jobs')
 const launch = ['start','hold'].includes(op)
 const id = launch ? randomUUID() : arg
-if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id||'')) throw Error('start <repo> <web-dir> [seconds] [page|ink] | status|summary|cancel <id>')
+const profiles=['page','ink','ink-explore','ink-idle']
+if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id||'')) throw Error('start <repo> <web-dir> [seconds] ['+profiles.join('|')+'] | status|summary|cancel <id>')
 const job=path.join(root,id), state=path.join(job,'state.json'), stop=path.join(job,'cancel')
 const read=()=>JSON.parse(fs.readFileSync(state,'utf8'))
 function save(s){
   fs.writeFileSync(state+'.tmp',JSON.stringify({...s,heartbeat:Date.now()}))
-  fs.renameSync(state+'.tmp',state)
+  return publish(state+'.tmp',state)
 }
 const active=s=>['queued','running'].includes(s.status)
 function current(){
@@ -32,9 +35,9 @@ function summary(s){
 function git(dir,...args){
   return execFileSync('git',['--no-replace-objects','-C',dir,...args],{maxBuffer:64*1024*1024})
 }
-function start(){
+async function start(){
   const repo=fs.realpathSync(arg), seconds=Number(length)
-  if(!Number.isInteger(seconds)||seconds<3||seconds>3600||!['ink','page'].includes(profile)) throw Error('seconds 3..3600; page or ink')
+  if(!Number.isInteger(seconds)||seconds<3||seconds>3600||!profiles.includes(profile)) throw Error('seconds 3..3600; '+profiles.join('|'))
   if(folder!=='.' && !folder.split('/').every(x=>/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(x))) throw Error('invalid relative directory')
   const commit=git(repo,'rev-parse','--verify','HEAD^{commit}').toString().trim()
   const tree=git(repo,'rev-parse','--verify',commit+':'+(folder==='.'?'':folder)).toString().trim()
@@ -44,7 +47,7 @@ function start(){
   fs.mkdirSync(root,{recursive:true,mode:0o700})
   fs.mkdirSync(job,{mode:0o700})
   const s={id,commit,tree,seconds,profile,status:'queued',samples:0,elapsed:0}
-  save(s)
+  await save(s)
   const log=fs.openSync(path.join(job,'worker.log'),'a')
   const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'worker',id,repo],{
     detached:true,windowsHide:true,stdio:['ignore',log,log],cwd:job
@@ -74,17 +77,28 @@ function snapshot(repo,s){
 async function run(){
   const s=read()
   if(s.status!=='queued') throw Error('not queued')
+  const hash=createHash('sha256')
+  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','package-lock.json'])
+    hash.update(name+'\0').update(fs.readFileSync(path.join(import.meta.dirname,name)))
+  s.executor=hash.digest('hex')
   let browser, ctx, page, clock
-  const ink=s.profile==='ink', measure=meter(), playMeter=meter()
+  const ink=s.profile!=='page', measure=meter(), playMeter=meter()
+  const route=s.profile.startsWith('ink-')?navigatorFor(s.profile):null
+  if(route)s.navigation=route.stats
+  const windows=windowsFor(row=>fs.appendFileSync(path.join(job,'windows.jsonl'),JSON.stringify(row)+'\n'))
+  const incidents=incidentsFor(r=>fs.writeFileSync(path.join(job,'incident-'+r.number+'.json'),JSON.stringify(r)))
+  const sinceStart=()=>clock===undefined?0:Math.round(performance.now()-clock)
+  let lastInput=[]
+  s.incidents=0
   const event=(type,data={})=>fs.appendFileSync(path.join(job,'timeline.jsonl'),JSON.stringify({time:Date.now(),type,...data})+'\n')
   s.video=process.env.TGK_VIDEO==='1'
   if(ink)s.game={distance:0,movingSamples:0,playSamples:0,attackInputs:0,attackAnimations:0,deaths:0,respawns:0}
   s.status='running';s.pid=process.pid;s.errors=0;s.blocked=0
-  const stage=name=>{s.stage=name;save(s)}
-  stage('snapshot')
+  const stage=name=>{s.stage=name;return save(s)}
+  await stage('snapshot')
   try{
     const files=snapshot(folder,s)
-    stage('launch')
+    await stage('launch')
     const opts={headless:true,chromiumSandbox:process.platform==='linux'&&process.env.TGK_ISOLATED_CI!=='1'}
     if(process.env.TGK_ISOLATED_CI==='1') opts.args=['--use-gl=angle','--use-angle=swiftshader','--in-process-gpu']
     if(process.env.TGK_BROWSER) opts.executablePath=process.env.TGK_BROWSER
@@ -109,7 +123,7 @@ async function run(){
     page.on('crash',()=>{s.errors++;event('crash')})
     page.setDefaultTimeout(6000)
     event('load',{commit:s.commit,profile:s.profile,video:s.video})
-    stage('load')
+    await stage('load')
     const response=await page.goto(origin+'/index.html'+(ink?'?debug=1':''),{timeout:30000})
     if(!response?.ok())throw Error('entry failed')
     s.title=await deadline(page.title(),7000,'title')
@@ -118,14 +132,15 @@ async function run(){
       fs.writeFileSync(path.join(job,name),bytes)
     }
     await capture()
-    stage('sampling')
-    clock=Date.now()
-    let nextCapture=clock+5000
-    while(Date.now()-clock<s.seconds*1000 && !fs.existsSync(stop)){
+    await stage('sampling')
+    clock=performance.now()
+    let nextCapture=5000
+    while(sinceStart()<s.seconds*1000 && !fs.existsSync(stop)){
       const pulse=async()=>{
-        const keys=plan(s.game?.last,s.game?.playSamples)
+        const keys=(route?.keys??plan)(s.game?.last,s.game?.playSamples)
+        lastInput=keys
         if(keys.length){
-          event('input',{keys})
+          event('input',{keys,ms:sinceStart()})
           if(keys[0]==='Enter'||keys[0]==='Escape')await page.keyboard.press(keys[0])
           else{
             await page.keyboard.down(keys[0])
@@ -148,31 +163,51 @@ async function run(){
       if(frame.title!==s.title)throw Error('page changed unexpectedly')
       s.version=frame.version
       s.performance=measure(frame.deltas,frame.heap)
+      const ms=sinceStart(),playing=ink&&s.game.last?.phase==='play'&&frame.ink.phase==='play'
+      const wasStalled=route?.stats.stalled
+      const wasFrozen=route?.stats.simulationStalled
+      windows.add(ms,frame.deltas,frame.heap,playing||!ink,frame.ink??{})
       if(ink){
         if(frame.ink.phase==='defeat'&&s.game.last?.phase!=='defeat')await capture('defeat.jpg')
-        if(s.game.last?.phase==='play'&&frame.ink.phase==='play')
+        if(playing)
           s.playPerformance=playMeter(frame.deltas,frame.heap)
+        route?.observe(frame.ink,keys,ms)
         recordGame(s.game,frame.ink)
         if(keys.includes('KeyJ'))s.game.attackInputs++
       }
-      s.samples++;s.elapsed=Math.floor((Date.now()-clock)/1000)
-      event('sample',{n:s.samples,elapsed:s.elapsed,game:frame.ink,heap:frame.heap,
+      s.samples++;s.elapsed=Math.floor(ms/1000)
+      event('sample',{n:s.samples,ms,elapsed:s.elapsed,game:frame.ink,heap:frame.heap,
         gapsMs:frame.deltas.map(d=>Math.round(d*10)/10)})
-      save(s)
-      if(Date.now()>=nextCapture){await capture();nextCapture=Date.now()+5000}
+      const peak=Math.max(0,...frame.deltas)
+      const reason=route?.stats.simulationStalled&&!wasFrozen?'simulation stopped':
+        route?.stats.stalled&&!wasStalled?'no progress':
+        playing&&peak>=250?'long frame':undefined
+      const number=incidents.add({ms,keys,game:frame.ink,peak,heap:frame.heap},reason)
+      if(number){
+        s.incidents=number
+        const prior=path.join(job,'before.jpg')
+        fs.copyFileSync(prior,path.join(job,'incident-'+number+'-before.jpg'))
+        await capture('incident-'+number+'-after.jpg')
+      }
+      await save(s)
+      if(ms>=nextCapture){await capture();nextCapture=ms+5000}
     }
     if(fs.existsSync(stop))s.status='cancelled'
     else{
       await page.screenshot({path:path.join(job,'last.png'),timeout:5000})
       if(!s.samples||!s.performance.frames)throw Error('no frame samples')
       if(s.errors||s.blocked)throw Error('page error or blocked request')
-      if(ink&&(s.game.movingSamples<2||s.game.distance<10))throw Error('insufficient gameplay movement')
+      if(ink&&s.profile!=='ink-idle'&&(s.game.movingSamples<2||s.game.distance<10))throw Error('insufficient gameplay movement')
       if(ink&&(s.game.awaitingRespawn||s.game.last.phase!=='play'||s.game.playSamples<s.samples/2))throw Error('gameplay interrupted')
+      if(route?.problem())throw Error(route.problem())
+      if(s.profile==='ink-idle'&&s.game.deaths)throw Error('idle interrupted by defeat')
       s.status='passed'
     }
   }catch(e){
     console.error(e);s.status='failed';s.reason=e.message.split('\n')[0].slice(0,160)
     event('failure',{reason:s.reason})
+    const number=incidents.add({ms:sinceStart(),keys:lastInput,terminal:true},s.reason)
+    if(number)s.incidents=number
   }finally{
     if(s.video&&ctx){
       try{
@@ -183,12 +218,14 @@ async function run(){
       }catch(e){s.status='failed';s.reason??='video finalization failed';console.error(e)}
     }
     await browser?.close().catch(()=>{})
+    windows.finish()
+    incidents.finish()
     event('end',{status:s.status})
     if(s.status==='failed')fs.writeFileSync(path.join(job,'failure.json'),JSON.stringify(s,null,2))
-    stage('finished')
+    await stage('finished')
   }
 }
-if(launch)start()
+if(launch)await start()
 else if(op==='worker')await run()
 else if(['cancel','status','summary'].includes(op)){
   const s=current()
