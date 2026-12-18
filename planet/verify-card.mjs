@@ -42,7 +42,7 @@ export async function verifyCard(html,result,r,readState){
     const out=card.locator('#output[data-received="1"]')
     assert.equal(await out.innerText(),[
       r.status+' · '+r.profile,r.elapsed+' 秒 / '+r.samples+' 个样本',
-      '任务 '+r.id,'提交 '+r.commit,'产物树 '+r.tree].join('\n'))
+      '任务 '+r.id,(r.version==='workspace'?'工作区基于 ':'提交 ')+r.commit,(r.version==='workspace'?'快照 SHA-256 ':'产物树 ')+r.tree].join('\n'))
     assert.deepEqual(errors,[])
   }finally{await browser.close()}
 }

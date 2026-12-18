@@ -107,7 +107,8 @@ test('exclude menus, stationary samples and region changes; distinguish combat e
 
 const cli=fileURLToPath(new URL('./runner.mjs',import.meta.url))
 test('Windows reader holding state briefly cannot terminate the worker',{skip:process.platform!=='win32'},async()=>{
-  const file=path.join(root,'reader.json')
+  fs.mkdirSync(env.TGK_HOME,{recursive:true})
+  const file=path.join(env.TGK_HOME,'reader.json')
   fs.writeFileSync(file,'{}')
   const child=spawn('powershell.exe',['-NoProfile','-Command',
     "$f=[IO.File]::Open($env:TGK_LOCK_FILE,'Open','Read','ReadWrite');try{[Console]::WriteLine('ready');Start-Sleep -Milliseconds 160}finally{$f.Dispose()}"],
@@ -156,7 +157,11 @@ test('reject traversal and malformed id',()=>{
 test('two workers, concurrent new commit, cancellation and isolated profiles',async()=>{
   const child=spawn(process.execPath,[cli,'hold',root,'.','8'],{env})
   const exited=once(child,'exit')
-  const first=JSON.parse((await once(child.stdout,'data'))[0].toString())
+  let error=''
+  child.stderr.on('data',chunk=>{error+=chunk})
+  const [line]=await Promise.race([once(child.stdout,'data'),exited])
+  assert.ok(Buffer.isBuffer(line),error||'worker exited without receipt')
+  const first=JSON.parse(line.toString())
   await wait(first.id,s=>s.samples>=1)
   const B=commit('<title>B</title>')
   const second=JSON.parse(cmd('start',root,'.','20'))

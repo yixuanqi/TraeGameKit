@@ -59,6 +59,6 @@ try{
   assert.ok(html,'MCP UI resource missing')
   const {verifyCard}=await import('./verify-card.mjs')
   await verifyCard(html,reply.result,report,async()=> (await tool('read_state',{})).result)
-  console.log('Local MCP Apps bridge: all seven fields rendered (no TRAE host)')
+  console.log('Local MCP Apps bridge: summary rendered',report.version??'legacy','(no TRAE host)')
   assert.equal(report.status,'passed')
 }finally{app.kill()}

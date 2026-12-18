@@ -3,23 +3,24 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import {randomUUID, createHash} from 'node:crypto'
-import {execFileSync, spawn} from 'node:child_process'
+import {spawn} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {chromium} from 'playwright-core'
 import {publish} from './state.mjs'
 import {recordParts} from './segments.mjs'
 import {beginProfile} from './profile.mjs'
+import {git,check,eligible,freeze,digest,unpack,cleanup} from './versions.mjs'
 import {goalFor,compilePlan} from './goal.mjs'
 import {multiFor} from './multi.mjs'
 import {patrol,animationBreakdown} from './cost.mjs'
 import {deadline,inspectPage,observeFrames,meter,plan,recordGame} from './probe.mjs'
 import {navigatorFor,windowsFor,incidentsFor} from './endurance.mjs'
 
-const [op,arg,folder='.',length='12',profile='page'] = process.argv.slice(2)
-const root = process.env.TGK_HOME || path.join(os.homedir(),'.traegamekit','jobs')
+const [op,arg,folder='.',length='12',profile='page',version,revision] = process.argv.slice(2)
+const root = path.resolve(process.env.TGK_HOME || path.join(os.homedir(),'.traegamekit','jobs'))
 const launch = ['start','hold','prepare'].includes(op)
-const id = launch ? randomUUID() : arg
+const id = launch||op==='check' ? randomUUID() : arg
 const profiles=['page','ink','ink-explore','ink-idle','ink-goal','ink-multi','ink-cost']
 if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id||'')) throw Error('start <repo> <web-dir> [seconds] ['+profiles.join('|')+'] | status|summary|cancel <id>')
 const job=path.join(root,id), state=path.join(job,'state.json'), stop=path.join(job,'cancel')
@@ -35,26 +36,27 @@ function current(){
   return s
 }
 function summary(s){
-  return {id:s.id,commit:s.commit,tree:s.tree,profile:s.profile,status:s.status,samples:s.samples,elapsed:s.elapsed}
-}
-function git(dir,...args){
-  return execFileSync('git',['--no-replace-objects','-C',dir,...args],{maxBuffer:64*1024*1024})
+  return {id:s.id,commit:s.commit,tree:s.tree,profile:s.profile,status:s.status,samples:s.samples,elapsed:s.elapsed,...(s.preflight?{version:s.version}:{})}
 }
 async function start(){
   const repo=fs.realpathSync(arg), seconds=Number(length)
   if(!Number.isInteger(seconds)||seconds<3||seconds>3600||!profiles.includes(profile)) throw Error('seconds 3..3600; '+profiles.join('|'))
-  if(folder!=='.' && !folder.split('/').every(x=>/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(x))) throw Error('invalid relative directory')
-  const commit=git(repo,'rev-parse','--verify','HEAD^{commit}').toString().trim()
-  const tree=git(repo,'rev-parse','--verify',commit+':'+(folder==='.'?'':folder)).toString().trim()
-  if(!/^[0-9a-f]{40,64}$/.test(tree)) throw Error('invalid tree')
-  const entry=git(repo,'ls-tree',tree,'--','index.html').toString()
-  if(!/^100(644|755) blob /.test(entry)) throw Error('committed static index.html required')
+  if(!['commit','workspace'].includes(version??'commit')||(revision&&version!=='commit'))throw Error('expected commit [hash] or workspace')
+  const v=check(repo,folder,root,revision)
+  if(!version&&v.included.length)throw Error(v.included.length+' changed static paths. Select commit or workspace explicitly, or run queue.mjs hold <repo> <dir> <seconds> versions <profile>')
+  const commit=v.commit
+  const data=version==='workspace'?freeze(repo,v,root):null
+  const tree=data?digest(data):v.tree
+  if(!data&&!/^100(644|755) blob /.test(git(repo,'ls-tree',tree,'--','index.html').toString()))throw Error('committed static index.html required')
   fs.mkdirSync(root,{recursive:true,mode:0o700})
   fs.mkdirSync(job,{mode:0o700})
-  const s={id,commit,tree,seconds,profile,status:'queued',samples:0,elapsed:0}
+  const preflight={head:v.head,committedAt:v.committedAt,dirty:v.dirty,changed:v.changed,staticChanges:v.included.length,excluded:v.excluded}
+  const s={id,commit,tree,seconds,profile,version:version??'commit',preflight,status:'queued',samples:0,elapsed:0}
+  fs.writeFileSync(path.join(job,'preflight.json'),JSON.stringify(v),{mode:0o600})
+  if(data)fs.writeFileSync(path.join(job,'workspace.bin'),data,{mode:0o600,flag:'wx'})
   if(op==='prepare'){s.stage='waiting';s.expectedExecutor=fingerprint()}
   await save(s)
-  if(op==='prepare'){console.log(JSON.stringify(summary(s)));return}
+  if(op==='prepare'){console.log(JSON.stringify({...summary(s),preflight}));return}
   const log=fs.openSync(path.join(job,'worker.log'),'a')
   const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'worker',id,repo],{
     detached:true,windowsHide:true,stdio:['ignore',log,log],cwd:job
@@ -62,7 +64,7 @@ async function start(){
   fs.closeSync(log)
   if(op==='start') child.unref()
   else child.on('exit',()=>console.log(JSON.stringify(summary(current()))))
-  console.log(JSON.stringify({...summary(s),pid:child.pid}))
+  console.log(JSON.stringify({...summary(s),preflight,pid:child.pid}))
 }
 
 const mime={html:'text/html',js:'text/javascript',mjs:'text/javascript',css:'text/css',json:'application/json',wasm:'application/wasm',png:'image/png',svg:'image/svg+xml',jpg:'image/jpeg',webp:'image/webp',mp3:'audio/mpeg',ogg:'audio/ogg'}
@@ -73,17 +75,16 @@ function snapshot(repo,s){
     const hit=/^100(?:644|755) blob ([a-f0-9]+)\t(.+)$/.exec(line)
     if(!hit || files.size>=2000) throw Error('unsupported entry or too many files')
     const [,hash,name]=hit
-    if(name.split('/').some(p=>p.startsWith('.'))) continue
+    if(!eligible(name)) continue
     const data=git(repo,'cat-file','blob',hash)
     if((bytes+=data.length)>128*1024*1024) throw Error('snapshot too large')
     files.set('/'+name,data)
   }
-  s.entrySha256=createHash('sha256').update(files.get('/index.html')).digest('hex')
   return files
 }
 function fingerprint(){
   const hash=createHash('sha256')
-  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','goal.mjs','multi.mjs','cost.mjs','profile.mjs','package-lock.json'])
+  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','goal.mjs','multi.mjs','cost.mjs','profile.mjs','versions.mjs','package-lock.json'])
     hash.update(name+'\0').update(fs.readFileSync(path.join(import.meta.dirname,name)))
   return hash.digest('hex')
 }
@@ -115,7 +116,18 @@ async function run(){
   await stage('snapshot')
   try{
     if(s.expectedExecutor&&s.executor!==s.expectedExecutor)throw Error('executor changed since queue preparation')
-    const files=snapshot(folder,s)
+    const files=s.version==='workspace'?unpack(job,s.tree):snapshot(folder,s)
+    if(s.version==='workspace')cleanup(job)
+    s.entrySha256=digest(files.get('/index.html'))
+    s.files=files.size
+    const manifest=[...files].map(([name,data])=>{
+      const hash=digest(data)
+      const normalized=/\.(?:html?|css|m?js|json|svg|xml|glsl|frag|vert|wgsl)$/i.test(name)
+        ?digest(Buffer.from(data.toString('latin1').replaceAll('\r\n','\n'),'latin1')):hash
+      return [name,hash,normalized]
+    }).sort(([a],[b])=>a<b?-1:a>b?1:0)
+    s.contentSha256=digest(JSON.stringify(manifest))
+    fs.writeFileSync(path.join(job,'manifest.json'),JSON.stringify(manifest))
     if(goal){
       const config=compilePlan(files)
       fs.writeFileSync(path.join(job,'plan.json'),JSON.stringify({commit:s.commit,...config},null,2))
@@ -139,7 +151,7 @@ async function run(){
         const u=new URL(route.request().url())
         const key=decodeURIComponent(u.pathname)
         if(u.origin!==origin||!files.has(key)){s.blocked++;event('blocked',{kind:route.request().resourceType()});return await route.abort()}
-        await route.fulfill({body:files.get(key),contentType:mime[key.split('.').pop()]||'application/octet-stream'})
+        await route.fulfill({body:files.get(key),contentType:mime[key.split('.').pop().toLowerCase()]||'application/octet-stream'})
       }catch{await route.abort().catch(()=>{})}
     })
     page=await ctx.newPage()
@@ -147,7 +159,7 @@ async function run(){
     page.on('pageerror',e=>{s.errors++;event('pageerror',{message:e.message.slice(0,300)})})
     page.on('crash',()=>{s.errors++;event('crash')})
     page.setDefaultTimeout(6000)
-    event('load',{commit:s.commit,profile:s.profile,video:s.video})
+    event('load',{commit:s.commit,tree:s.tree,version:s.version,contentSha256:s.contentSha256,profile:s.profile,video:s.video})
     await stage('load')
     const response=await page.goto(origin+'/index.html'+(ink?'?debug=1':''),{timeout:30000})
     if(!response?.ok())throw Error('entry failed')
@@ -214,7 +226,7 @@ async function run(){
       }
       const {keys,frame}=await deadline(pulse(),7000,'probe')
       if(frame.title!==s.title)throw Error('page changed unexpectedly')
-      s.version=frame.version
+      s.gameVersion=frame.version
       s.performance=measure(frame.deltas,frame.heap)
       const ms=sinceStart(),playing=ink&&s.game.last?.phase==='play'&&frame.ink.phase==='play'
       const wasStalled=route?.stats.stalled
@@ -272,6 +284,7 @@ async function run(){
     const number=incidents.add({ms:sinceStart(),keys:lastInput,terminal:true},s.reason)
     if(number)s.incidents=number
   }finally{
+    if(s.version==='workspace')cleanup(job)
     if(finishProfile){
       try{await deadline(finishProfile(job),20000,'profile stop')}
       catch(e){s.status='failed';s.reason??='profile failed';console.error(e)}
@@ -295,7 +308,8 @@ async function run(){
     await stage('finished')
   }
 }
-if(launch)await start()
+if(op==='check')console.log(JSON.stringify(check(fs.realpathSync(arg),folder,root,process.argv[5])))
+else if(launch)await start()
 else if(op==='worker')await run()
 else if(['cancel','status','summary'].includes(op)){
   const s=current()
