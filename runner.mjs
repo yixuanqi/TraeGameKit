@@ -11,6 +11,7 @@ import {publish} from './state.mjs'
 import {recordParts} from './segments.mjs'
 import {goalFor,compilePlan} from './goal.mjs'
 import {multiFor} from './multi.mjs'
+import {patrol} from './cost.mjs'
 import {deadline,inspectPage,observeFrames,meter,plan,recordGame} from './probe.mjs'
 import {navigatorFor,windowsFor,incidentsFor} from './endurance.mjs'
 
@@ -18,7 +19,7 @@ const [op,arg,folder='.',length='12',profile='page'] = process.argv.slice(2)
 const root = process.env.TGK_HOME || path.join(os.homedir(),'.traegamekit','jobs')
 const launch = ['start','hold','prepare'].includes(op)
 const id = launch ? randomUUID() : arg
-const profiles=['page','ink','ink-explore','ink-idle','ink-goal','ink-multi']
+const profiles=['page','ink','ink-explore','ink-idle','ink-goal','ink-multi','ink-cost']
 if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id||'')) throw Error('start <repo> <web-dir> [seconds] ['+profiles.join('|')+'] | status|summary|cancel <id>')
 const job=path.join(root,id), state=path.join(job,'state.json'), stop=path.join(job,'cancel')
 const read=()=>JSON.parse(fs.readFileSync(state,'utf8'))
@@ -81,7 +82,7 @@ function snapshot(repo,s){
 }
 function fingerprint(){
   const hash=createHash('sha256')
-  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','goal.mjs','multi.mjs','package-lock.json'])
+  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','goal.mjs','multi.mjs','cost.mjs','package-lock.json'])
     hash.update(name+'\0').update(fs.readFileSync(path.join(import.meta.dirname,name)))
   return hash.digest('hex')
 }
@@ -95,6 +96,9 @@ async function run(){
   const multi=s.profile==='ink-multi',goal=multi||s.profile==='ink-goal'
   let route=!goal&&s.profile.startsWith('ink-')?navigatorFor(s.profile,{east:s.eastExperiment}):null
   if(route)s.navigation=route.stats
+  const cost=s.profile==='ink-cost'
+  if(cost)route.keys=patrol()
+  s.periodicShots=!cost||process.env.TGK_SHOTS!=='0'
   const windows=windowsFor(row=>fs.appendFileSync(path.join(job,'windows.jsonl'),JSON.stringify(row)+'\n'))
   const incidents=incidentsFor(r=>fs.writeFileSync(path.join(job,'incident-'+r.number+'.json'),JSON.stringify(r)))
   const sinceStart=()=>clock===undefined?0:Math.round(performance.now()-clock)
@@ -147,20 +151,26 @@ async function run(){
     if(!response?.ok())throw Error('entry failed')
     s.title=await deadline(page.title(),7000,'title')
     const capture=async(name='before.jpg')=>{
+      const start=sinceStart()
       const bytes=await page.screenshot({type:'jpeg',quality:65,timeout:5000})
       fs.writeFileSync(path.join(job,name),bytes)
+      if(clock!==undefined)event('capture',{name,start,end:sinceStart()})
     }
     await capture()
     if(s.segmentSeconds)recorder=await recordParts(page,job,s.segmentSeconds)
     await stage('sampling')
     clock=performance.now()
+    const t0=sinceStart()
+    const browserTime=await page.evaluate(()=>performance.now())
+    const offset=(t0+sinceStart())/2-browserTime
+    event('sync',{offset,rtt:sinceStart()-t0})
     let nextCapture=5000
     while(sinceStart()<s.seconds*1000 && !fs.existsSync(stop)){
       recorder?.check()
       const pulse=async()=>{
         const keys=(route?.keys??plan)(s.game?.last,s.game?.playSamples)
         lastInput=keys
-        if(goal&&!route.exploring?.()){
+        if(goal&&(!route.exploring?.()||route.returning?.())){
           if(keys.length)event('input',{keys,ms:sinceStart()})
           const held=[]
           try{
@@ -214,6 +224,9 @@ async function run(){
       }
       s.samples++;s.elapsed=Math.floor(ms/1000)
       event('sample',{n:s.samples,ms,elapsed:s.elapsed,game:frame.ink,heap:frame.heap,
+        frameEnd:frame.timing.last==null?null:frame.timing.last+offset,
+        bridgeMs:frame.bridgeMs,readAt:frame.timing.now+offset,
+        tasks:frame.timing.tasks.map(([t,d])=>[t+offset,d]),
         gapsMs:frame.deltas.map(d=>Math.round(d*10)/10)})
       const peak=Math.max(0,...frame.deltas)
       const reason=route?.stats.simulationStalled&&!wasFrozen?'simulation stopped':
@@ -228,7 +241,7 @@ async function run(){
       }
       await save(s)
       if(route?.done?.())break
-      if(ms>=nextCapture){await capture();nextCapture=ms+5000}
+      if(s.periodicShots&&ms>=nextCapture){await capture();nextCapture=ms+5000}
     }
     if(fs.existsSync(stop))s.status='cancelled'
     else{
@@ -237,7 +250,8 @@ async function run(){
       if(s.errors||s.blocked)throw Error('page error or blocked request')
       if(ink&&s.profile!=='ink-idle'&&(s.game.movingSamples<2||s.game.distance<10))throw Error('insufficient gameplay movement')
       if(ink&&(s.game.awaitingRespawn||s.game.last.phase!=='play'||s.game.playSamples<s.samples/2))throw Error('gameplay interrupted')
-      if(route?.problem())throw Error(route.problem())
+      if(cost&&(s.game.deaths||s.navigation.simulationStalled||s.navigation.simulationTicks<2))throw Error('patrol interrupted')
+      if(!cost&&route?.problem())throw Error(route.problem())
       if(s.profile==='ink-idle'&&s.game.deaths)throw Error('idle interrupted by defeat')
       s.status='passed'
     }

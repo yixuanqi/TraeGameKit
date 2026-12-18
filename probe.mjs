@@ -16,17 +16,27 @@ export function observeFrames(){
     requestAnimationFrame(tick)
   }
   window.__tgkDrain=()=>deltas.splice(0)
+  const tasks=[]
+  if(PerformanceObserver.supportedEntryTypes.includes('longtask')){
+    new PerformanceObserver(list=>{
+      for(const e of list.getEntries())if(tasks.length<128)tasks.push([e.startTime,e.duration])
+    }).observe({type:'longtask'})
+  }
+  window.__tgkTiming=()=>({last,now:performance.now(),tasks:tasks.splice(0)})
   requestAnimationFrame(tick)
 }
 
 export function inspectPage(ink){
   const frame={title:document.title,version:document.querySelector('meta[name="game-version"]')?.content||null,
     deltas:window.__tgkDrain(),heap:performance.memory?.usedJSHeapSize??null}
+  frame.timing=window.__tgkTiming()
   if(!ink)return frame
   if(!document.querySelector('canvas'))throw Error('missing game canvas')
   const bridge=window.__GAME_TEST__
   if(bridge?.gameId!=='ink-lab')throw Error('ink-lab observation bridge unavailable; use page for black-box checks')
+  const begin=performance.now()
   const {ui,hero,world,mapFog,frameCount,streaming,memory,boss}=bridge.getState()
+  frame.bridgeMs=performance.now()-begin
   const phase=document.body.classList.contains('intro-active')?'intro':
     ui.cutsceneActive?'cutscene':ui.onTitleScreen?'title':
     ui.modalOpen&&ui.duelResult==='lose'&&hero?.hp===0?'defeat':ui.modalOpen?'modal':
