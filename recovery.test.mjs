@@ -7,16 +7,16 @@ import {spawn,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {setTimeout as sleep} from 'node:timers/promises'
 
-for(const loss of ['both','manager','both-cancel','hold'])test('independent guard recovers '+loss,async t=>{
+for(const loss of ['both','manager','both-cancel','hold','host'])test('independent guard recovers '+loss,async t=>{
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'tgk-guard-'))
   const env={...process.env,TGK_HOME:home}
   const call=(...args)=>JSON.parse(execFileSync(process.execPath,['queue.mjs',...args],{env,stdio:'pipe'}))
-  const host=loss==='hold'?spawn(process.execPath,['queue.mjs','hold','.','fixture','4','page'],{env}):null
+  const host=['hold','host'].includes(loss)?spawn(process.execPath,['queue.mjs','hold','.','fixture','4','page'],{env}):null
   const q=host?JSON.parse((await once(host.stdout,'data'))[0]):call('start','.','fixture','4','page')
   const base=path.join(home,'pair-'+q.id)
   const read=f=>JSON.parse(fs.readFileSync(f,'utf8'))
   const state=()=>read(path.join(home,q.jobs[0].id,'state.json'))
-  const c=host??spawn(process.execPath,['queue.mjs','protect',q.id],{env,stdio:'ignore'})
+  const c=loss==='hold'?host:spawn(process.execPath,['queue.mjs','protect',q.id],{env,stdio:'ignore'})
   const exited=once(c,'exit')
   t.after(async()=>{
     if(c.exitCode===null)c.kill()
@@ -27,7 +27,12 @@ for(const loss of ['both','manager','both-cancel','hold'])test('independent guar
   assert.ok(state().samples)
   const worker=state().pid
   const manager=call('status',q.id).manager
-  process.kill(manager,'SIGKILL')
+  const initial=state().samples
+  if(loss==='host'){
+    const closed=once(host,'exit')
+    assert.ok(host.kill())
+    await closed
+  }else process.kill(manager,'SIGKILL')
   if(loss.startsWith('both'))process.kill(worker,'SIGKILL')
   if(loss==='both-cancel')call('cancel',q.id)
   assert.equal((await Promise.race([exited,sleep(30000,null,{ref:false})]))?.[0],0)
@@ -37,5 +42,11 @@ for(const loss of ['both','manager','both-cancel','hold'])test('independent guar
   assert.equal(state().pid,worker)
   assert.equal(state().samples,result.jobs[0].samples)
   assert.ok(state().samples>0)
+  if(loss==='host'){
+    assert.equal(result.manager,manager)
+    assert.ok(state().samples>initial)
+    assert.doesNotMatch(fs.readFileSync(path.join(base,'events.jsonl'),'utf8'),/manager lost/)
+    return
+  }
   assert.match(fs.readFileSync(path.join(base,'events.jsonl'),'utf8'),/manager lost/)
 })

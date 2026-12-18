@@ -71,8 +71,14 @@ else if(action==='start'){
 }else if(action==='guard'||action==='hold'||action==='protect'){
   if(action!=='protect'){
     output()
-    const manager=spawn(process.execPath,[import.meta.filename,'run',id],{
-      windowsHide:true,stdio:['ignore','ignore','inherit'],env:{...process.env,TGK_HOME:root}})
+    // Windows ties a non-detached manager to the lifetime of the launcher.
+    // Still wait for exit, but keep diagnostics independent of its terminal.
+    const fd=fs.openSync(path.join(dir,'manager.log'),'a')
+    let manager
+    try{
+      manager=spawn(process.execPath,[import.meta.filename,'run',id],{
+        detached:process.platform==='win32',windowsHide:true,stdio:['ignore',fd,fd],env:{...process.env,TGK_HOME:root}})
+    }finally{fs.closeSync(fd)}
     await new Promise((resolve,reject)=>{
       manager.once('error',reject)
       manager.once('exit',(code,signal)=>{log({event:'manager exit',code,signal});resolve()})
