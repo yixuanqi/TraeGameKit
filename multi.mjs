@@ -74,7 +74,7 @@ export function multiFor(plan,emit=()=>{},seconds=0){
     }
     if(returning()&&!p.inCave){
       const flank=p.x>=plan.arena.x-2700&&p.x<plan.arena.x-800
-      const dy=plan.bridge.y+(flank?520:0)-p.y
+      const dy=plan.bridge.y+(flank?(stats.returnAttempts%2?520:-500):0)-p.y
       const align=Math.abs(dy)>(flank?90:40)
       return [align?(dy>0?'KeyS':'KeyW'):'KeyD','Shift',...(!align&&n%7===0&&p.x<plan.bridge.x1?['Space']:[])]
     }

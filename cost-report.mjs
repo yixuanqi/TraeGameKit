@@ -25,6 +25,7 @@ const jobs=ids.map(id=>{
   // Observers may deliver a task on a later sample. Match by event time.
   const byMs=new Map(samples.map(r=>[r.ms,r]))
   const reads=samples.filter(r=>Number.isFinite(r.bridgeMs)&&Number.isFinite(r.readAt))
+  const animations=samples.flatMap(r=>r.animations??[])
   for(const peak of peaks){
     const row=byMs.get(peak.ms)
     if(!Number.isFinite(row.frameEnd))continue
@@ -38,6 +39,7 @@ const jobs=ids.map(id=>{
     const [start,finish]=intervals[0]
     const overlap=(t,d)=>Math.max(0,Math.min(t+d,finish)-Math.max(start,t))
     peak.startMs=Math.round(start)
+    if(Array.isArray(row.animations))peak.animations=animations.filter(([t,d])=>overlap(t,d)>0)
     peak.taskOverlapMs=max([0,...tasks.map(([t,d])=>overlap(t,d))])
     peak.readOverlapMs=max([0,...reads.map(r=>overlap(r.readAt,r.bridgeMs))])
   }

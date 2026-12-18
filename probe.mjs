@@ -22,7 +22,14 @@ export function observeFrames(){
       for(const e of list.getEntries())if(tasks.length<128)tasks.push([e.startTime,e.duration])
     }).observe({type:'longtask'})
   }
-  window.__tgkTiming=()=>({last,now:performance.now(),tasks:tasks.splice(0)})
+  const animations=PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')?[]:null
+  if(animations)new PerformanceObserver(list=>{
+    for(const e of list.getEntries())if(animations.length<128)animations.push({
+      startTime:e.startTime,duration:e.duration,renderStart:e.renderStart,
+      scripts:e.scripts.map(({duration,invokerType})=>({duration,invokerType}))
+    })
+  }).observe({type:'long-animation-frame'})
+  window.__tgkTiming=()=>({last,now:performance.now(),tasks:tasks.splice(0),animations:animations?.splice(0)??null})
   requestAnimationFrame(tick)
 }
 

@@ -1,5 +1,11 @@
 import {plan} from './probe.mjs'
 
+export function animationBreakdown({startTime,duration,renderStart,scripts}){
+  const longest=scripts.reduce((a,b)=>a.duration>b.duration?a:b,{duration:0})
+  const render=renderStart>=startTime&&renderStart>0?Math.max(0,startTime+duration-renderStart):null
+  return [startTime,duration,render,longest.duration,longest.invokerType??null]
+}
+
 export function patrol(){
   let direction='KeyA'
   return (p,n)=>{

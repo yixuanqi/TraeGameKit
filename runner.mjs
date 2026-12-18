@@ -11,7 +11,7 @@ import {publish} from './state.mjs'
 import {recordParts} from './segments.mjs'
 import {goalFor,compilePlan} from './goal.mjs'
 import {multiFor} from './multi.mjs'
-import {patrol} from './cost.mjs'
+import {patrol,animationBreakdown} from './cost.mjs'
 import {deadline,inspectPage,observeFrames,meter,plan,recordGame} from './probe.mjs'
 import {navigatorFor,windowsFor,incidentsFor} from './endurance.mjs'
 
@@ -227,6 +227,11 @@ async function run(){
         frameEnd:frame.timing.last==null?null:frame.timing.last+offset,
         bridgeMs:frame.bridgeMs,readAt:frame.timing.now+offset,
         tasks:frame.timing.tasks.map(([t,d])=>[t+offset,d]),
+        animations:frame.timing.animations?.map(e=>{
+          const row=animationBreakdown(e)
+          row[0]+=offset
+          return row
+        })??null,
         gapsMs:frame.deltas.map(d=>Math.round(d*10)/10)})
       const peak=Math.max(0,...frame.deltas)
       const reason=route?.stats.simulationStalled&&!wasFrozen?'simulation stopped':

@@ -4,6 +4,13 @@ import {patrol,classify} from './cost.mjs'
 import {multiFor} from './multi.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
+import {animationBreakdown} from './cost.mjs'
+test('animation attribution excludes URLs, records script vs render and clamps missing render times',()=>{
+  const row=animationBreakdown({startTime:25,duration:400,renderStart:380,
+    scripts:[{duration:320,sourceURL:'private',invokerType:'user-callback'},{duration:5}]})
+  assert.deepEqual(row,[25,400,45,320,'user-callback'])
+  assert.deepEqual(animationBreakdown({startTime:25,duration:400,renderStart:0,scripts:[]}),[25,400,null,0,null])
+})
 const dir=process.env.TGK_M24_TRACE
 test('actual hour trace restores the east target on respawn without awarding coverage',{skip:!dir},()=>{
   const read=file=>fs.readFileSync(path.join(dir,file),'utf8')

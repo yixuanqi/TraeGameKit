@@ -76,6 +76,9 @@ test('return mode expires, death resets it, reentry requires advancing frames',(
   sample(9810,{phase:'defeat'})
   sample(9810,camp)
   assert.equal(nav.returning(),true)
+  const flank={...camp,x:11000,y:9600}
+  sample(11000,flank)
+  assert.equal(nav.keys(flank,31)[0],'KeyW')
   sample(16400,{gameFrame:60000})
   sample(16410,{gameFrame:60000})
   assert.equal(nav.stats.reentries,0)
