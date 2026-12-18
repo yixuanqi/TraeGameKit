@@ -37,7 +37,7 @@ export async function verifyCard(html,result,r,readState){
       frame.srcdoc=html
     },html)
     const card=page.frameLocator('iframe')
-    await card.getByText('请在本地项目会话里运行 Game Probe',{exact:false}).waitFor()
+    await card.getByText('请在本地项目会话里运行 TraeGameKit',{exact:false}).waitFor()
     await page.evaluate(reply=>window.deliver(reply),result)
     const out=card.locator('#output[data-received="1"]')
     assert.equal(await out.innerText(),[

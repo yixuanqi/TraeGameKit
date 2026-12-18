@@ -1,1 +1,1 @@
-{"app_id":"local-game-probe-m0","channel":"local","package_path":"./package","display":{"name":"Game Probe","summary":"核对本地浏览器测试的任务摘要。","description":"通过已授权的 Agent 会话启动本地测试，按任务编号回读摘要。","tags":["游戏","测试"]},"entry":{"has_global_ui":true}}
+{"app_id":"local-game-probe-m0","channel":"local","package_path":"./package","display":{"name":"TraeGameKit","summary":"核对本地浏览器测试的任务摘要。","description":"通过已授权的 Agent 会话启动本地测试，按任务编号回读摘要。","tags":["游戏","测试"]},"entry":{"has_global_ui":true}}

@@ -4,7 +4,7 @@ import { state, summary } from '../shared/schema.js'
 
 export default defineApp<z.infer<typeof state>>({
   name:'game-probe',version:'0.0.1',state,initial:{report:null},
-  ui:{title:'Game Probe · 任务回执'},
+  ui:{title:'TraeGameKit · 任务回执'},
   tools:{
     probe_contract:{
       description:'读取应用协议和权限边界，不启动任务。',
