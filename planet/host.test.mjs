@@ -56,3 +56,23 @@ test('Windows named pipe reachability',{skip:process.platform!=='win32'},async t
   await writeFile(file,JSON.stringify({protocol:'app-dev/v1',endpoint,hostInstanceId:'test',ownerGeneration:'test'}))
   assert.equal((await inspect(base)).find(h=>h.discovery_path===file).status,'reachable')
 })
+
+import {checkPrivate} from './verify-private.mjs'
+import {createHash} from 'node:crypto'
+
+test('private receipts must agree on the active version and private target',()=>{
+  const bytes=Buffer.from('fixture')
+  const upload={deploy_type:'function_web',size_bytes:bytes.length,digest:createHash('sha256').update(bytes).digest('hex')}
+  const release={trae_app_id:'app_test',release_id:'r',version_number:2,status:'published',is_current:true,
+    deployment:{deployment_id:'d',deploy_target_id:'t',availability:'ready'},
+    content:{profile:{name:'TraeGameKit'},entry:{has_global_ui:true,availability:'ready'},package:{availability:'ready'}}}
+  const app={trae_app_id:'app_test',current_release:release,primary_deploy_target_id:'t',one_click_login_enabled:true,
+    deployment_target:{deploy_target_id:'t',display_status:'online',access_policy:'private'},market_listing:{state:'never_published'}}
+  const verify=(a,r)=>checkPrivate(a,r,upload,bytes,'app_test')
+  assert.equal(verify(app,release).version,2)
+  assert.throws(()=>verify({...app,deployment_target:{...app.deployment_target,deploy_target_id:'other'}},release),/access/)
+  assert.throws(()=>verify(app,{...release,version_number:1}),/release/)
+  assert.throws(()=>verify(app,{...release,deployment:{...release.deployment,deploy_target_id:'other'}}),/deployment/)
+  assert.throws(()=>verify({...app,marketplace_review:{}},release),/marketplace/)
+  assert.throws(()=>checkPrivate(app,release,upload,Buffer.from('changed'),'app_test'),/upload/)
+})

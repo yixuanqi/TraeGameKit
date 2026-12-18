@@ -9,12 +9,15 @@ export function checkPrivate(app,release,upload,bytes,expectedId){
   const current=app?.current_release
   check(expectedId?.startsWith('app_')&&app?.trae_app_id===expectedId&&current?.trae_app_id===expectedId&&
     release?.trae_app_id===expectedId&&current.content?.profile?.name==='TraeGameKit','app identity')
-  check(app.deployment_target?.access_policy==='private'&&app.deployment_target.display_status==='online','access')
+  check(app.deployment_target?.access_policy==='private'&&app.deployment_target.deploy_target_id===app.primary_deploy_target_id&&
+    app.deployment_target.display_status==='online','access')
   check(app.market_listing?.state==='never_published'&&!app.marketplace_review,'marketplace')
   check(current.release_id&&current.release_id===release.release_id&&current.is_current&&
+    current.version_number&&current.version_number===release.version_number&&
     current.status==='published'&&release.status==='published','release')
   check(current.deployment?.deployment_id&&current.deployment.deployment_id===release.deployment?.deployment_id&&
     current.deployment.deploy_target_id===app.primary_deploy_target_id&&app.primary_deploy_target_id&&
+    release.deployment.deploy_target_id===app.primary_deploy_target_id&&release.deployment.availability==='ready'&&
     current.deployment.availability==='ready','deployment')
   check(current.content.entry?.has_global_ui&&current.content.entry.availability==='ready'&&
     current.content.package?.availability==='ready'&&app.one_click_login_enabled,'capabilities')
