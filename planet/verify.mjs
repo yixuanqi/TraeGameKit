@@ -53,5 +53,12 @@ try{
     assert.ok(r.error||r.result?.isError, 'invalid report accepted')
   }
   console.log('Invalid reports rejected')
+  const uri=tools.find(t=>t.name==='present_probe')._meta.ui.resourceUri
+  const resource=await send('resources/read',{uri})
+  const html=resource.result?.contents.find(c=>c.uri===uri)?.text
+  assert.ok(html,'MCP UI resource missing')
+  const {verifyCard}=await import('./verify-card.mjs')
+  await verifyCard(html,reply.result,report,async()=> (await tool('read_state',{})).result)
+  console.log('Local MCP Apps bridge: all seven fields rendered (no TRAE host)')
   assert.equal(report.status,'passed')
 }finally{app.kill()}
