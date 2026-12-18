@@ -1,6 +1,12 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {randomUUID} from 'node:crypto'
+import {digest} from './versions.mjs'
+
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {inspect} from './acceptance.mjs'
+import {inspect,monitor} from './acceptance.mjs'
 
 const sample=(ms,phase='play',gap=10)=>({type:'sample',ms,frameEnd:ms,gapsMs:[gap],game:{phase,cachedChunks:10,pendingChunks:2,bakeMs:7}})
 test('checks the exact historical offset and correlates overlapping capture only',()=>{
@@ -25,4 +31,30 @@ test('full historical window with no long frames',()=>{
   const a=inspect(Array.from({length:141},(_,i)=>sample(1214679+i*1000)))
   assert.equal(a.focus.covered,true)
   assert.equal(a.focus.over250,0)
+})
+
+test('stale and interrupted runs retain partial frame evidence, never certify',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'tgk-evidence-'))
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const id=randomUUID(), heartbeat=Date.now()-50000
+  const jobs=['ink-multi','ink-idle'].map(profile=>({id:randomUUID(),profile,commit:'test',tree:'fixture',version:'commit'}))
+  const put=(dir,name,data)=>{
+    fs.mkdirSync(path.join(root,dir),{recursive:true})
+    fs.writeFileSync(path.join(root,dir,name),JSON.stringify(data))
+  }
+  put('pair-'+id,'queue.json',{id,jobs,status:'running',heartbeat})
+  put(jobs[1].id,'state.json',{...jobs[1],samples:0,status:'queued'})
+  const first=jobs[0], contentSha256=digest('{}')
+  put(first.id,'manifest.json',{})
+  const rows=[{...first,type:'load',contentSha256},sample(1284679)]
+  fs.writeFileSync(path.join(root,first.id,'timeline.jsonl'),rows.map(r=>JSON.stringify(r)).join('\n')+'\n{"t')
+  for(const [status,stage] of [['running','sampling'],['failed','interrupted']]){
+    put(first.id,'state.json',{...first,heartbeat,status,stage,contentSha256,samples:1,game:{respawns:0}})
+    const result=await monitor(root,id,false)
+    assert.equal(result.status,'stale')
+    assert.equal(result.jobs[0].status,status==='running'?'stale':'failed')
+    assert.equal(result.jobs[0].focus.worst.gap,10)
+    assert.equal(result.jobs[0].verified,false)
+    assert.equal(result.complete,false)
+  }
 })

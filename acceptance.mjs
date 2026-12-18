@@ -71,6 +71,8 @@ export async function monitor(home,id,watch){
   for(;;){
     const q=read(path.join(dir,'queue.json'))
     if(q.id!==id||q.jobs.length!==2)throw Error('wrong queue')
+    const done=!['queued','running'].includes(q.status)
+    const stale=!done&&(!Number.isFinite(q.heartbeat)||Date.now()-q.heartbeat>45000)
     const jobs=q.jobs.map((j,i)=>{
       if(!/^[a-f0-9-]{36}$/.test(j.id))throw Error('invalid job')
       const base=path.join(home,j.id)
@@ -80,9 +82,10 @@ export async function monitor(home,id,watch){
       const summary={id:j.id,profile:s.profile,status:s.status,seconds:s.seconds,elapsed:s.elapsed,reason:s.reason,
         samples:s.samples,content:s.contentSha256,executor:s.executor,browser:s.browser,video:s.video,
         deaths:s.game?.deaths,returns:s.game?.respawns,regions:s.navigation?.regions,performance:s.playPerformance}
-      if(!s.samples||s.stage==='interrupted')return summary
+      if(s.status==='running'&&(!Number.isFinite(s.heartbeat)||Date.now()-s.heartbeat>45000))summary.status='stale'
+      if(!s.samples)return summary
       const final=s.stage==='finished'
-      const key=final?'finished':Math.floor(s.elapsed/60)+'-'+s.game.respawns+'-'+(s.elapsed>=1346)
+      const key=final?'finished':s.stage==='interrupted'||stale?'partial-'+s.samples:Math.floor(s.elapsed/60)+'-'+s.game.respawns+'-'+(s.elapsed>=1346)
       if(seen.get(j.id)?.key!==key){
         const data=fs.readFileSync(path.join(base,'timeline.jsonl'),'utf8')
         const rows=data.slice(0,data.lastIndexOf('\n')).split('\n').map(JSON.parse)
@@ -99,8 +102,6 @@ export async function monitor(home,id,watch){
       }
       return {...summary,...seen.get(j.id).result}
     })
-    const done=!['queued','running'].includes(q.status)
-    const stale=!done&&Date.now()-q.heartbeat>60000
     const same=['content','executor','browser','seconds','video'].every(k=>jobs[0][k]!=null&&jobs[0][k]===jobs[1][k])
     const complete=done&&same&&q.status==='passed'&&jobs.every(j=>j.verified&&j.elapsed>=3600&&j.focus.covered)
     const report={id,commit:q.jobs[0].commit,tree:q.jobs[0].tree,updated:new Date(),status:stale?'stale':q.status,

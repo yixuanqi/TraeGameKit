@@ -38,7 +38,7 @@ if(action==='listen'){
     if(!fs.existsSync(request))throw Error('no request within ten minutes')
     const {seconds}=read(request)
     if(!Number.isInteger(seconds)||seconds<3||seconds>3600)throw Error('invalid seconds')
-    const child=spawn(process.execPath,[path.join(import.meta.dirname,'queue.mjs'),'hold',repo,option||'.',String(seconds),mode,...(choice?[choice]:[])],
+    const child=spawn(process.execPath,[path.join(import.meta.dirname,'queue.mjs'),'guard',repo,option||'.',String(seconds),mode,...(choice?[choice]:[])],
       {stdio:['ignore','pipe','inherit'],windowsHide:true,env:{...process.env,TGK_EXPECT_COMMIT:commit}})
     const exit=once(child,'exit')
     const lines=createInterface({input:child.stdout})

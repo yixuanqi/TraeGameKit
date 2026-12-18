@@ -11,7 +11,7 @@ import {reportVersions} from './version-report.mjs'
 
 const [action,arg,folder='.',seconds='3600',mode='ink',choice,from,to]=process.argv.slice(2)
 const root=path.resolve(process.env.TGK_HOME||path.join(os.homedir(),'.traegamekit','jobs'))
-const create=['start','hold','prepare'].includes(action)
+const create=['start','hold','prepare','guard'].includes(action)
 const id=create?randomUUID():arg
 const valid=v=>/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(v)
 if(!valid(id))throw Error('invalid queue ID')
@@ -68,12 +68,25 @@ else if(action==='start'){
   const child=spawn(process.execPath,[import.meta.filename,'run',id],{
     detached:true,windowsHide:true,stdio:['ignore',fd,fd],env:{...process.env,TGK_HOME:root}})
   fs.closeSync(fd);child.unref();output()
+}else if(action==='guard'||action==='hold'||action==='protect'){
+  if(action!=='protect'){
+    output()
+    const manager=spawn(process.execPath,[import.meta.filename,'run',id],{
+      windowsHide:true,stdio:['ignore','ignore','inherit'],env:{...process.env,TGK_HOME:root}})
+    await new Promise((resolve,reject)=>{
+      manager.once('error',reject)
+      manager.once('exit',(code,signal)=>{log({event:'manager exit',code,signal});resolve()})
+    })
+  }
+  await protect()
+  output()
 }else if(action==='status'||action==='cancel'){
   if(action==='cancel'&&['queued','running'].includes(q.status)){
     fs.writeFileSync(stop,'')
     for(const j of q.jobs)if(['running','waiting'].includes(j.status))fs.writeFileSync(path.join(job(j),'cancel'),'')
   }
   if(['running','queued'].includes(q.status)&&((q.manager&&!alive(q.manager))||Date.now()-q.heartbeat>45000))q.status='stale'
+  if(q.status==='stale')q.reason=alive(q.manager)?'manager heartbeat expired':q.manager?'manager missing':'manager never started'
   // Read-through only. The owner alone can change the persisted queue.
   if(action==='status')for(const j of q.jobs){
     if(j.status==='waiting')continue
@@ -88,17 +101,32 @@ else if(action==='start'){
       maxImmobileMs:s.navigation?.maxImmobileMs,maxCoverageGapMs:s.navigation?.maxCoverageGapMs,
       maxNoProgressMs:s.navigation?.maxNoProgressMs,stalled:s.navigation?.stalled,
       simulationStalled:s.navigation?.simulationStalled,incidents:s.incidents,p99Ms:s.playPerformance?.p99Ms}
-    if(j.status==='running'&&(!Number.isFinite(s.heartbeat)||Date.now()-s.heartbeat>45000)){
+    if(j.status==='running'&&((q.status==='stale'&&!alive(s.pid)&&!alive(j.pid))||!Number.isFinite(s.heartbeat)||Date.now()-s.heartbeat>45000)){
       j.status='stale';q.status='stale'
     }
   }
   output()
-}else if(['run','hold','resume'].includes(action)){
-  if(action==='hold')output()
+}else if(['run','resume'].includes(action)){
   await supervise()
   output()
 }else throw Error('unknown queue operation')
 
+// Run protect in a separate retained terminal to survive loss of the entire submitter tree.
+// Never signal an orphan PID. Only resume a known queue after its writers disappear.
+async function protect(){
+  for(;;){
+    q=read(file)
+    if(!['running','queued'].includes(q.status))return
+    if(alive(q.manager)||(!q.manager&&Date.now()-q.heartbeat<45000)){
+      await sleep(1000);continue
+    }
+    const j=q.jobs.find(j=>j.status==='running')
+    const s=j&&read(state(j))
+    log({event:'manager lost',manager:q.manager,managerHeartbeat:q.heartbeat,
+      job:j?.id,worker:s?.pid,workerHeartbeat:s?.heartbeat,guard:process.pid})
+    return supervise()
+  }
+}
 async function interrupt(j,reason,exit){
   const s=read(state(j))
   Object.assign(s,{status:'failed',stage:'interrupted',reason,exit,heartbeat:Date.now()})
@@ -113,7 +141,7 @@ async function supervise(){
   let generation=0
   while(fs.existsSync(lock)){
     const owner=read(lock)
-    if(action!=='resume'||alive(owner.pid))throw Error('queue already owned')
+    if(!['resume','guard','hold','protect'].includes(action)||alive(owner.pid))throw Error('queue already owned')
     lock=path.join(dir,'manager.'+(++generation)+'.lock')
   }
   fs.writeFileSync(lock,JSON.stringify({pid:process.pid}),{flag:'wx'})
@@ -121,11 +149,25 @@ async function supervise(){
     q=read(file)
     if(!['running','queued'].includes(q.status))throw Error('queue already closed')
     q.manager=process.pid;q.status='running';await save()
+    log({event:'manager ready',manager:process.pid,parent:process.ppid,generation,action})
     for(const j of q.jobs){
       if(!['waiting','running'].includes(j.status))continue
-      const s=read(state(j))
+      let s=read(state(j))
+      if(action!=='resume'&&j.status==='running'){
+        const lastPid=j.pid||s.pid
+        // Retain ownership while an orphan finishes. Never kill a possibly recycled PID.
+        while(alive(lastPid)||alive(s.pid)){
+          if(Date.now()-s.heartbeat>45000)throw Error('orphan heartbeat expired; refusing duplicate')
+          if(fs.existsSync(stop))fs.writeFileSync(path.join(job(j),'cancel'),'')
+          await save()
+          await sleep(500)
+          s=read(state(j))
+        }
+        s=read(state(j))
+      }
       if(s.id!==j.id||s.commit!==j.commit||s.tree!==j.tree||s.profile!==j.profile)throw Error('job mismatch')
-      if(['passed','failed','cancelled'].includes(s.status))j.status=s.status
+      j.samples=s.samples;j.elapsed=s.elapsed
+      if(['passed','failed','cancelled'].includes(s.status)&&['finished','interrupted'].includes(s.stage))j.status=s.status
       else if(j.status==='running'||s.status==='running'){
         if(alive(s.pid)||alive(j.pid))throw Error('previous worker still running')
         await interrupt(j,'manager interrupted, worker missing',null)
@@ -156,7 +198,8 @@ async function monitor(j){
   // Claim before spawn. Never automatically repeat an interrupted attempt.
   j.status='running';await save()
   const fd=fs.openSync(path.join(job(j),'worker.log'),'a')
-  const child=spawn(process.execPath,[runner,'worker',j.id,q.repo],{cwd:job(j),windowsHide:true,
+  // On Windows a normal child dies with its Node parent. Keep the handle for the watchdog.
+  const child=spawn(process.execPath,[runner,'worker',j.id,q.repo],{cwd:job(j),detached:process.platform==='win32',windowsHide:true,
     stdio:['ignore',fd,fd],env:{...process.env,TGK_HOME:root,TGK_VIDEO:q.video===false?'0':'1',TGK_EAST:'0',TGK_SEGMENTS:String(q.segments)}})
   fs.closeSync(fd)
   let ready=false,exit,killed=false
