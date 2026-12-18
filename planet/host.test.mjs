@@ -7,6 +7,22 @@ import {once} from 'node:events'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {randomUUID} from 'node:crypto'
+import {activation,diagnosis} from './diagnose.mjs'
+test('3.4.30 early exit, unknown builds, redaction and live precedence',()=>{
+  const source='async function activate(context) { if (process.platform !== "darwin" && process.platform !== "linux" || !await vscode2.commands.executeCommand("icube.isAgentWindow")) return; }'
+  const gate=activation(source,'win32')
+  assert.equal(gate,'WINDOWS_EXCLUDED')
+  assert.equal(activation(source,'linux'),'UNKNOWN')
+  assert.equal(activation(source.replace('linux','win32'),'win32'),'UNKNOWN')
+  assert.equal(activation('','win32'),'UNKNOWN')
+  assert.equal(diagnosis([],gate,0).finding,'WINDOWS_EXCLUDED')
+  assert.equal(diagnosis([],gate,1).finding,'PIPE_WITHOUT_RECORD')
+  const h={status:'reachable',discovery_path:'private'}
+  assert.equal(diagnosis([h],gate,1).finding,'REACHABLE')
+  assert.equal(diagnosis([h,h],gate,2).finding,'SPECIFY_DISCOVERY')
+  assert.equal(diagnosis([{...h,status:'invalid'}],gate,0).finding,'NO_REACHABLE_HOST')
+  assert.ok(!JSON.stringify(diagnosis([h],gate,1)).includes('private'))
+})
 test('no choice on missing, invalid, or ambiguous hosts',()=>{
   const one={status:'reachable'}
   assert.equal(select([]),'NO_RECORDS')

@@ -6,6 +6,7 @@ import {join,resolve} from 'node:path'
 import {homedir} from 'node:os'
 import {parseArgs} from 'node:util'
 import {pathToFileURL} from 'node:url'
+import {report} from './diagnose.mjs'
 
 export async function extraRoots(base){
   const entries=await readdir(base,{withFileTypes:true}).catch(e=>{
@@ -18,7 +19,6 @@ export async function extraRoots(base){
 export async function inspect(base,explicit){
   if(explicit)return (await listDevHosts({explicitPath:resolve(explicit)})).hosts
   const roots=await extraRoots(base)
-  console.log('TRAE profile directories:',roots)
   const normal=await listDevHosts()
   const more=await listDevHosts({roots})
   const records=new Map()
@@ -37,10 +37,21 @@ export function select(hosts){
   return live[0]
 }
 async function run(){
-  const {values}=parseArgs({options:{discovery:{type:'string'},list:{type:'boolean'}}})
+  const string={type:'string'}
+  const {values}=parseArgs({options:{discovery:string,list:{type:'boolean'},diagnose:{type:'boolean'},
+    exe:string,version:string,processes:string,pipes:string}})
   const base=process.platform==='darwin'?join(homedir(),'Library','Application Support'):
     process.env.APPDATA||process.env.XDG_CONFIG_HOME||join(homedir(),'.config')
   const hosts=await inspect(base,values.discovery)
+  const info=await report(hosts,values)
+  if(values.diagnose){
+    console.log(JSON.stringify(info))
+    return info.finding==='REACHABLE'?0:2
+  }
+  if(info.finding==='WINDOWS_EXCLUDED'){
+    console.error('WINDOWS_EXCLUDED: inspected Beta App Dev extension exits before session creation on Windows. Use a compatible build and Agent Window. No records found.')
+    return 2
+  }
   for(const h of hosts)console.log(h.status,h.reason||'',h.discovery_path)
   const selected=select(hosts)
   if(typeof selected==='string'){
