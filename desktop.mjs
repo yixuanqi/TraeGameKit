@@ -8,7 +8,7 @@ import {createInterface} from 'node:readline/promises'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {once} from 'node:events'
 
-const [action,input,option,mode='ink']=process.argv.slice(2)
+const [action,input,option,mode='ink',choice]=process.argv.slice(2)
 const root=path.resolve(process.env.TGK_HOME||path.join(os.homedir(),'.traegamekit','jobs'))
 const say=value=>console.log(JSON.stringify(value))
 const read=f=>JSON.parse(fs.readFileSync(f,'utf8'))
@@ -32,13 +32,13 @@ if(action==='listen'){
   const ready=path.join(dir,'ready.json'),request=path.join(dir,'request.json')
   const expires=Date.now()+600000
   put(ready,{key,expires,pid:process.pid})
-  say({status:'ready',commit,expires})
+  say({status:'ready',commit,expires,mode,choice})
   try{
     while(!fs.existsSync(request)&&Date.now()<expires)await sleep(250)
     if(!fs.existsSync(request))throw Error('no request within ten minutes')
     const {seconds}=read(request)
     if(!Number.isInteger(seconds)||seconds<3||seconds>3600)throw Error('invalid seconds')
-    const child=spawn(process.execPath,[path.join(import.meta.dirname,'queue.mjs'),'hold',repo,option||'.',String(seconds),mode],
+    const child=spawn(process.execPath,[path.join(import.meta.dirname,'queue.mjs'),'hold',repo,option||'.',String(seconds),mode,...(choice?[choice]:[])],
       {stdio:['ignore','pipe','inherit'],windowsHide:true,env:{...process.env,TGK_EXPECT_COMMIT:commit}})
     const exit=once(child,'exit')
     const lines=createInterface({input:child.stdout})

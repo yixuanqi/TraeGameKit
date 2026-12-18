@@ -6,8 +6,10 @@ import {execFileSync,spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {publish} from './state.mjs'
+import {cleanup} from './versions.mjs'
+import {reportVersions} from './version-report.mjs'
 
-const [action,arg,folder='.',seconds='3600',mode='ink']=process.argv.slice(2)
+const [action,arg,folder='.',seconds='3600',mode='ink',choice,from,to]=process.argv.slice(2)
 const root=path.resolve(process.env.TGK_HOME||path.join(os.homedir(),'.traegamekit','jobs'))
 const create=['start','hold','prepare'].includes(action)
 const id=create?randomUUID():arg
@@ -32,21 +34,29 @@ let q
 const output=()=>console.log(JSON.stringify({...q,repo:undefined}))
 const save=async()=>{q.heartbeat=Date.now();await write(file,q)}
 if(create){
-  if(!['page','ink','multi'].includes(mode))throw Error('expected ink, multi or page')
+  const versions=mode==='versions'
+  if(!['page','ink','multi','versions'].includes(mode))throw Error('expected ink, multi, versions or page')
+  if(!versions&&(from||to||choice&&!['commit','workspace'].includes(choice)))throw Error('invalid source mode')
   const repo=fs.realpathSync(arg)
   const segments=Number(process.env.TGK_SEGMENTS||30)
   if(!Number.isInteger(segments)||segments<2||segments>300)throw Error('invalid segment duration')
-  execFileSync('ffmpeg',['-version'],{windowsHide:true,stdio:'ignore'})
+  const video=!versions||process.env.TGK_VIDEO==='1'
+  if(video)execFileSync('ffmpeg',['-version'],{windowsHide:true,stdio:'ignore'})
   fs.mkdirSync(dir,{recursive:true})
-  const jobs=(mode==='page'?['page','page']:[mode==='multi'?'ink-multi':'ink-explore','ink-idle']).map(profile=>{
-    const row=JSON.parse(execFileSync(process.execPath,[runner,'prepare',repo,folder,seconds,profile],
+  const profiles=versions?[choice||'page',choice||'page']:mode==='page'?['page','page']:[mode==='multi'?'ink-multi':'ink-explore','ink-idle']
+  const jobs=[]
+  try{
+  for(const [i,profile] of profiles.entries()){
+    const args=versions?(i===0?['commit',from||'HEAD']:to?['commit',to]:['workspace']):choice?[choice]:[]
+    const row=JSON.parse(execFileSync(process.execPath,[runner,'prepare',repo,folder,seconds,profile,...args],
       {windowsHide:true,env:{...process.env,TGK_HOME:root}}))
-    return {...row,status:'waiting'}
-  })
-  if(jobs[0].commit!==jobs[1].commit||jobs[0].tree!==jobs[1].tree)throw Error('game changed during preparation')
+    jobs.push({...row,status:'waiting'})
+  }
+  if(jobs[0].preflight.head!==jobs[1].preflight.head||(!versions&&(jobs[0].commit!==jobs[1].commit||jobs[0].tree!==jobs[1].tree)))throw Error('game changed during preparation')
   if(process.env.TGK_EXPECT_COMMIT&&jobs[0].commit!==process.env.TGK_EXPECT_COMMIT)throw Error('desktop game revision changed')
-  q={id,repo,jobs,segments,status:'queued'}
+  q={id,repo,jobs,segments,versions,video,status:'queued'}
   await save()
+  }catch(e){for(const j of jobs)if(j.version==='workspace')cleanup(job(j));throw e}
 }else{
   q=read(file)
   if(q.id!==id||q.jobs.length!==2||q.jobs.some(j=>!valid(j.id)))throw Error('invalid queue')
@@ -121,11 +131,15 @@ async function supervise(){
         j.status='cancelled'
         await write(state(j),{...s,status:'cancelled',stage:'finished',heartbeat:Date.now()})
       }else await monitor(j)
+      if(j.version==='workspace')cleanup(job(j))
       if(j.status==='cancelled')fs.writeFileSync(stop,'')
       await save()
     }
     q.status=q.jobs.some(j=>j.status==='failed')?'failed':q.jobs.every(j=>j.status==='passed')?'passed':'cancelled'
-    if(q.status==='passed'&&['ink-explore','ink-multi'].includes(q.jobs[0].profile)){
+    if(q.versions&&q.status!=='cancelled'){
+      try{q.verdict=reportVersions(dir,q.jobs.map(j=>job(j)))}
+      catch(e){q.status='failed';q.reason='version report failed';log({reason:e.message})}
+    }else if(q.status==='passed'&&['ink-explore','ink-multi'].includes(q.jobs[0].profile)){
       try{execFileSync(process.execPath,[path.join(import.meta.dirname,'compare.mjs'),...q.jobs.map(j=>j.id)],
         {env:{...process.env,TGK_HOME:root},windowsHide:true,timeout:30000})}
       catch{q.status='failed';q.reason='comparison failed'}
@@ -141,7 +155,7 @@ async function monitor(j){
   j.status='running';await save()
   const fd=fs.openSync(path.join(job(j),'worker.log'),'a')
   const child=spawn(process.execPath,[runner,'worker',j.id,q.repo],{cwd:job(j),windowsHide:true,
-    stdio:['ignore',fd,fd],env:{...process.env,TGK_HOME:root,TGK_VIDEO:'1',TGK_EAST:'0',TGK_SEGMENTS:String(q.segments)}})
+    stdio:['ignore',fd,fd],env:{...process.env,TGK_HOME:root,TGK_VIDEO:q.video===false?'0':'1',TGK_EAST:'0',TGK_SEGMENTS:String(q.segments)}})
   fs.closeSync(fd)
   let ready=false,exit,killed=false
   child.once('error',e=>{exit={error:e.code}})
