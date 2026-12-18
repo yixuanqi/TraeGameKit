@@ -55,3 +55,32 @@ test('M2.5.1: select proven south approach on the second trip',{skip:!source},()
   assert.equal(choice.suggested,'KeyS')
 })
 
+
+const p1=process.env.TGK_M261_REPLAY
+test('M2.6 P1: moving on familiar terrain after a return timeout is not a frozen game',{skip:!p1},()=>{
+  const data=fs.readFileSync(path.join(p1,'timeline.jsonl'),'utf8')
+  const marker=data.indexOf('"ms":1078598,')
+  assert.ok(marker>=0)
+  const prefix=data.slice(0,data.indexOf('\n',marker)+1)
+  assert.equal(digest(prefix),'ececc532d95096c433cebde8876e2f49762884b83265482e29fa604854379b6b')
+  const plan=fs.readFileSync(path.join(p1,'plan.json'))
+  assert.equal(digest(plan),'75d6ca1441985110545f17ee10b723a960223a8db6761f8ce524439b4ede1a3b')
+  const nav=multiFor(JSON.parse(plan),()=>{},3600)
+  const observed=[]
+  let keys=[]
+  for(const row of prefix.trimEnd().split('\n').map(JSON.parse)){
+    if(row.type==='input')keys=row.keys
+    if(row.type!=='sample')continue
+    nav.observe(row.game,keys,row.ms)
+    keys=[]
+    if(row.ms>=1028361&&row.ms<=1058543)observed.push(row.game)
+  }
+  assert.equal(observed.length,58)
+  assert.ok(observed.every((p,i)=>p.phase==='play'&&p.region==='plateau'&&p.exploredPct===6.39&&
+    (!i||p.gameFrame>observed[i-1].gameFrame)))
+  assert.equal(observed.at(-1).gameFrame-observed[0].gameFrame,905)
+  assert.ok(Math.hypot(observed.at(-1).x-observed[0].x,observed.at(-1).y-observed[0].y)>1500)
+  assert.equal(nav.stats.maxNoProgressMs,47920)
+  assert.ok(nav.stats.stalled)
+  assert.ok(!nav.stats.simulationStalled)
+})
