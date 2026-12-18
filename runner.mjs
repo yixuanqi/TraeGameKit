@@ -10,6 +10,7 @@ import {chromium} from 'playwright-core'
 import {publish} from './state.mjs'
 import {recordParts} from './segments.mjs'
 import {goalFor,compilePlan} from './goal.mjs'
+import {multiFor} from './multi.mjs'
 import {deadline,inspectPage,observeFrames,meter,plan,recordGame} from './probe.mjs'
 import {navigatorFor,windowsFor,incidentsFor} from './endurance.mjs'
 
@@ -17,7 +18,7 @@ const [op,arg,folder='.',length='12',profile='page'] = process.argv.slice(2)
 const root = process.env.TGK_HOME || path.join(os.homedir(),'.traegamekit','jobs')
 const launch = ['start','hold','prepare'].includes(op)
 const id = launch ? randomUUID() : arg
-const profiles=['page','ink','ink-explore','ink-idle','ink-goal']
+const profiles=['page','ink','ink-explore','ink-idle','ink-goal','ink-multi']
 if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id||'')) throw Error('start <repo> <web-dir> [seconds] ['+profiles.join('|')+'] | status|summary|cancel <id>')
 const job=path.join(root,id), state=path.join(job,'state.json'), stop=path.join(job,'cancel')
 const read=()=>JSON.parse(fs.readFileSync(state,'utf8'))
@@ -80,7 +81,7 @@ function snapshot(repo,s){
 }
 function fingerprint(){
   const hash=createHash('sha256')
-  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','goal.mjs','package-lock.json'])
+  for(const name of ['runner.mjs','probe.mjs','state.mjs','endurance.mjs','segments.mjs','goal.mjs','multi.mjs','package-lock.json'])
     hash.update(name+'\0').update(fs.readFileSync(path.join(import.meta.dirname,name)))
   return hash.digest('hex')
 }
@@ -91,7 +92,7 @@ async function run(){
   let browser, ctx, page, clock, recorder
   const ink=s.profile!=='page', measure=meter(), playMeter=meter()
   s.eastExperiment=s.profile==='ink-explore'&&process.env.TGK_EAST==='1'
-  const goal=s.profile==='ink-goal'
+  const multi=s.profile==='ink-multi',goal=multi||s.profile==='ink-goal'
   let route=!goal&&s.profile.startsWith('ink-')?navigatorFor(s.profile,{east:s.eastExperiment}):null
   if(route)s.navigation=route.stats
   const windows=windowsFor(row=>fs.appendFileSync(path.join(job,'windows.jsonl'),JSON.stringify(row)+'\n'))
@@ -112,7 +113,9 @@ async function run(){
     if(goal){
       const config=compilePlan(files)
       fs.writeFileSync(path.join(job,'plan.json'),JSON.stringify({commit:s.commit,...config},null,2))
-      route=goalFor(config,event);s.objective=route.stats
+      route=multi?multiFor(config,event,s.seconds):goalFor(config,event)
+      s.objective=multi?route.objective:route.stats
+      if(multi)s.navigation=route.stats
     }
     await stage('launch')
     const opts={headless:true,chromiumSandbox:process.platform==='linux'&&process.env.TGK_ISOLATED_CI!=='1'}
@@ -157,7 +160,7 @@ async function run(){
       const pulse=async()=>{
         const keys=(route?.keys??plan)(s.game?.last,s.game?.playSamples)
         lastInput=keys
-        if(goal){
+        if(goal&&!route.exploring?.()){
           if(keys.length)event('input',{keys,ms:sinceStart()})
           const held=[]
           try{
