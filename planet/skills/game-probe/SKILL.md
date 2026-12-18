@@ -1,6 +1,6 @@
 ---
 name: game-probe
-description: 在获授权的游戏工作区运行 TraeGameKit M0 后台探针，并在明确允许时展示指定任务的脱敏摘要。
+description: 在获授权的游戏工作区运行 TraeGameKit 后台探针、赤沙探索或静置对照，并在明确允许时展示指定任务的脱敏摘要。
 mcp-servers: [game-probe]
 ---
 
@@ -10,4 +10,6 @@ mcp-servers: [game-probe]
 
 用独立保留终端执行 node runner.mjs hold "<工程绝对路径>" "<静态目录>" 60 page。仅赤沙独立版且用户要求时改用 ink。路径按当前系统安全引用，不把游戏文本拼成命令。读取首行 ID，核对 commit，另一个终端执行 node runner.mjs status <id>，确认心跳增长再报告运行中。返回编号，不等整场结束，不修改游戏，不抢占桌面。只有环境允许脱离终端才可改用 start。若宿主只能同步等待，如实报告。
 
-新会话收到编号后在同一设备和账号下执行 node runner.mjs summary <id>。只有用户明确同意回传摘要才把该 JSON 对象原样传给 present_probe，逐字段核对回执。否则只在本地展示。无结果、摘要不符或状态 stale 均不能算通过。passed 仅代表页面响应采样通过。取消使用 node runner.mjs cancel <id> 并核对最终状态。
+仅在用户要求赤沙智能探索或静置时选 ink-explore 或 ink-idle。短测默认 75 秒。配对时同一 TGK_HOME、同一版本及录像设置串行运行，分别保留编号。两组通过后在本地执行 node compare.mjs <探索编号> <静置编号>。仅查看本地轨迹和分窗数据，不把报告或原始证据传给应用。
+
+新会话收到编号后在同一设备、账号和 TGK_HOME 下执行 node runner.mjs summary <id>。只有用户明确同意回传摘要才把该 JSON 对象原样传给 present_probe，逐字段核对回执。否则只在本地展示。无结果、摘要不符或状态 stale 均不能算通过。passed 仅代表对应模式在本次时长内满足采样条件。取消使用 node runner.mjs cancel <id> 并核对最终状态。
