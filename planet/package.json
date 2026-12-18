@@ -1,0 +1,20 @@
+{
+  "name": "game-probe",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "trae-app build",
+    "check": "trae-app check --project-dir .",
+    "start": "node dist/server.mjs"
+  },
+  "dependencies": {
+    "@byted-trae/trae-app-kit": "0.1.0",
+    "@byted-trae/trae-app-tools": "0.1.1",
+    "@modelcontextprotocol/ext-apps": "2.0.3",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
+    "esbuild": "0.25.12",
+    "zod": "4.2.0"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "game-probe": {
+      "url": "https://${traeapp.hostname}/__trae_mcp",
+      "auth": "trae"
+    }
+  }
+}

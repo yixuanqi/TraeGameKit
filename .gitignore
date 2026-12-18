@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.trae-data/
+.env*
+*.log
+planet/.trae/
+planet/package/
+planet/plugin/
