@@ -39,10 +39,12 @@ export function navigatorFor(profile,{east=false}={}){
   const stats={uniqueCells:0,newCells:0,revisits:0,detours:0,stalled:false,maxDrift:0,
     noProgressMs:0,maxNoProgressMs:0,simulationTicks:0,recoveries:0,plans:0}
   let prev,origin,prevMs,lastDirection,stuck=0,steps=0,explored=0,frozenMs=0
-  function keys(p,n){
+  const canMove=(p,k)=>!(blocked.get(cell(p)+k)>steps)
+  const recovery=p=>escape&&steps<until&&canMove(p,escape)?escape:null
+  function keys(p,n,seekFrontier=false){
     if(p?.phase!=='play')return plan(p,n)
     if(idle)return []
-    const at=cell(p),free=k=>!(blocked.get(at+k)>steps)
+    const at=cell(p),free=k=>canMove(p,k)
     const plateau=east&&p.region==='plateau'&&!p.inCave&&Number.isFinite(p.bossHp)
     const combat=plateau&&p.bossAwake&&p.bossHp>0&&p.x>12500
     const move=k=>{
@@ -53,7 +55,7 @@ export function navigatorFor(profile,{east=false}={}){
       if(combat)return [k,n%5===0?'Space':'KeyJ']
       return [k,...plan(p,n).slice(1)]
     }
-    if(escape&&steps<until&&free(escape))return move(escape)
+    if(recovery(p))return move(escape)
     // Ink Lab b195cd55: exits require the iron decree. Use normal inputs
     // toward the east arena, with a bounded attempt and cooldown.
     if(plateau&&stats.noProgressMs>=12000&&steps>=nextEast){
@@ -69,7 +71,7 @@ export function navigatorFor(profile,{east=false}={}){
     }
     if(route[0]?.to===at)route.shift()
     if(route[0]?.at!==at||!free(route[0].key))route=[]
-    if(!route.length&&stats.noProgressMs>=6000&&steps>=nextPlan){
+    if(!route.length&&(seekFrontier||stats.noProgressMs>=6000)&&steps>=nextPlan){
       route=frontier(at);nextPlan=steps+6;stats.plans++
     }
     if(route.length)return move(route[0].key)
@@ -86,7 +88,7 @@ export function navigatorFor(profile,{east=false}={}){
     }
     return move(chosen)
   }
-  function observe(p,input,ms){
+  function observe(p,input,ms,targetAdvance=false){
     const old=prev,dt=ms-prevMs
     prev=p;prevMs=ms
     if(p.phase!=='play'){stuck=0;lastDirection=null;frozenMs=0;escape=null;route=[];recent.length=0;return}
@@ -108,17 +110,18 @@ export function navigatorFor(profile,{east=false}={}){
     if(frozenMs>=10000)stats.simulationStalled=true
     if(idle)return
     steps++
-    if(tick&&key!==cell(old)){
+    const valid=tick&&Math.hypot(p.x-old.x,p.y-old.y)<=512
+    if(valid&&key!==cell(old)){
       if(count)stats.revisits++
       else stats.newCells++
     }
-    stats.noProgressMs=tick&&(!count||gain)?0:stats.noProgressMs+dt
+    stats.noProgressMs=valid&&(!count||gain||targetAdvance)?0:stats.noProgressMs+dt
     stats.maxNoProgressMs=Math.max(stats.maxNoProgressMs,stats.noProgressMs)
     if(stats.noProgressMs>=30000)stats.stalled=true
     const dir=directions.find(([name])=>name===input[0])
-    if(!dir)return
+    if(!dir||!valid){stuck=0;lastDirection=null;return}
     const [name,dx,dy]=dir
-    if(tick&&key!==cell(old)&&cell(old,dx,dy)===key){
+    if(key!==cell(old)&&cell(old,dx,dy)===key){
       graph.get(cell(old)).edges.set(name,key)
       graph.get(key).edges.set(directions[(directions.indexOf(dir)+2)%4][0],cell(old))
       recent.push(key)
@@ -150,7 +153,7 @@ export function navigatorFor(profile,{east=false}={}){
     if(stats.simulationStalled||stats.simulationTicks<2)return 'missing simulation ticks'
     if(!idle&&!stats.newCells)return 'no new cells'
   }
-  return {observe,keys,stats,problem}
+  return {observe,keys,stats,problem,canMove,recovery}
 }
 
 export function windowsFor(write){

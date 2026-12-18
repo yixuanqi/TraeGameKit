@@ -32,9 +32,9 @@ test('queue status reads worker progress and flags expired worker independently'
 function start(){
   const nav=multiFor(plan)
   let ms=0
-  const sample=(x,fields={},dt=500)=>{
+  const sample=(x,fields={},dt=500,keys=['KeyD'])=>{
     ms+=dt
-    nav.observe({phase:'play',hp:90,region:'east_road',x,y:9600,gameFrame:ms,...fields},['KeyD'],ms)
+    nav.observe({phase:'play',hp:90,region:'east_road',x,y:9600,gameFrame:ms,...fields},keys,ms)
   }
   const general={region:'plateau',bossType:'general',bossAwake:true}
   sample(13400,{...general,bossHp:560})
@@ -87,6 +87,97 @@ test('return mode expires, death resets it, reentry requires advancing frames',(
   assert.equal(nav.stats.returnAttempts,2)
   assert.equal(nav.stats.eastCells,0)
   assert.ok(nav.stats.stalled)
+})
+test('wall recovery wins over the forced return, then cools that corridor',()=>{
+  const {nav,sample}=start()
+  sample(16450,{phase:'dead'})
+  const flank={region:'plateau',phase:'play',x:11400,y:10120}
+  for(let i=0;i<4;i++)sample(11400,flank,120)
+  assert.equal(nav.keys(flank,5)[0],'KeyA')
+  assert.ok(nav.stats.lanes[0].blockedUntil>0)
+  assert.equal(nav.stats.reroutes,1)
+  sample(11400,{phase:'dead'})
+  sample(11000,{region:'plateau'})
+  assert.equal(nav.keys({...flank,x:11000,y:9600},6)[0],'KeyW')
+})
+test('closed loop escapes a south barrier and remembers the north route on the next life',()=>{
+  const {nav,sample}=start()
+  const spawn=()=>{
+    sample(16450,{phase:'defeat'})
+    sample(9810,{region:'plateau',y:9600})
+  }
+  spawn()
+  let x=9810,y=9600,blocked=0,n=0
+  for(;n<330&&nav.stats.reentries===0;n++){
+    const region=x>16400?'east_road':'plateau'
+    const [key]=nav.keys({phase:'play',region,hp:100,x,y},n)
+    if(key==='KeyD'){
+      if(x>=11350&&x<11450&&y>=9900)blocked++
+      else x+=40
+    }else if(key==='KeyA')x-=40
+    else if(key==='KeyW')y-=40
+    else if(key==='KeyS')y+=40
+    sample(x,{region:x>16400?'east_road':'plateau',y},120,[key])
+  }
+  assert.equal(blocked,3)
+  assert.equal(nav.stats.reentries,1)
+  assert.equal(nav.stats.lanes[1].wins,1)
+  assert.equal(nav.stats.stalled,false)
+  // Expire the cooldown so the next choice must come from success memory.
+  sample(16450,{phase:'defeat'},121000)
+  spawn()
+  sample(11000,{region:'plateau',y:9600})
+  assert.equal(nav.keys({phase:'play',region:'plateau',x:11000,y:9600},99)[0],'KeyW')
+})
+test('a lateral loop without an eastward gain retires the lane before timeout',()=>{
+  const {nav,sample}=start()
+  sample(16450,{phase:'defeat'})
+  sample(11360,{region:'plateau',y:10120})
+  for(let i=0;i<13;i++)sample(11360,{region:'plateau',y:i%2?10120:10160},500,[i%2?'KeyW':'KeyS'])
+  assert.equal(nav.stats.targetAdvances,0)
+  assert.equal(nav.stats.reroutes,1)
+  assert.equal(nav.stats.detours,0)
+})
+test('a long teleport inside east cannot confirm reentry',()=>{
+  const {nav,sample}=start()
+  sample(16450,{phase:'defeat'})
+  sample(9810,{region:'plateau'})
+  sample(16400)
+  sample(19400)
+  assert.equal(nav.stats.reentries,0)
+})
+test('return progress cannot be farmed by oscillation or new spawn coordinates',()=>{
+  const {nav,sample}=start()
+  sample(16450,{phase:'dead'})
+  const camp={region:'plateau'}
+  sample(9810,camp)
+  for(let i=0;i<68;i++)sample(i%2?9810:9900,camp)
+  assert.equal(nav.stats.targetAdvances,1)
+  assert.equal(nav.stats.stalled,true)
+  assert.equal(nav.stats.eastCells,0)
+  assert.equal(nav.stats.phase,'return')
+})
+test('a teleport never buys exploration time and a frozen simulation stays failed',()=>{
+  const {nav,sample}=start()
+  sample(16450,{phase:'dead'})
+  sample(9810,{region:'plateau'})
+  sample(12500,{region:'plateau'})
+  assert.equal(nav.stats.targetAdvances,0)
+  assert.equal(nav.stats.newCells,0)
+  for(let i=0;i<22;i++)sample(12500,{region:'plateau',gameFrame:4500})
+  assert.ok(nav.stats.simulationStalled)
+})
+test('reentry selects the less visited east corridor and yields to frontier search',()=>{
+  const {nav,sample}=start()
+  for(let y=9400;y>=8600;y-=200)sample(16450,{y})
+  sample(16450,{phase:'dead'})
+  sample(9810,{region:'plateau'})
+  sample(16400);sample(16450)
+  const p={phase:'play',x:16450,y:9600,hp:95,region:'east_road'}
+  assert.equal(nav.keys(p,31)[0],'KeyS')
+  for(let i=1;i<=7;i++)sample(16450+i*10,{},500)
+  nav.keys({...p,x:16520},42)
+  assert.ok(nav.stats.plans>=1)
 })
 test('30s stalled exploration stays failed after movement resumes',()=>{
   const {nav,sample}=start()
