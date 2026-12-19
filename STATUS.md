@@ -1,3 +1,8 @@
+# M3.7 · 2026-12-19 09:25（北京时间）
+
+- [原站 V7 已发布，首次上架申请已受理](M37.md)。平台回读 marketplace_review.status=submitted，market_listing.state=never_published，待审核。保留原部署及一键登录，未新建版本。请勿重复送审。
+- b88abe5 预检和相关测试共 12 项通过，隔离目录示例通过及取消、本地 MCP 和 AppBridge 验证完成。用户确认普通账号安装和跨账号回执隔离后验。后台 P2 探索 2208 秒、4783 样本，静置等待。
+
 # M3.6 · 2026-12-19 09:19（北京时间）
 
 - [V6 前端及 V7 资料草稿](M36.md)。原站 public、online、一键登录开启。V6 为当前发布版本，V7 仅保存封面和三张预览，四图均 ready，auto_publish=false。应用星球 never_published，无在审。普通账号独立试装待办。
