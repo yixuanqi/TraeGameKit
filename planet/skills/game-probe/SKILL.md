@@ -16,8 +16,8 @@ mcp-servers: [game-probe]
 
 仅在用户要求赤沙智能探索或静置时选 ink-explore 或 ink-idle。短测默认 75 秒。配对时同一 TGK_HOME、同一版本及录像设置串行运行，分别保留编号。两组通过后在本地执行 node compare.mjs <探索编号> <静置编号>。仅查看本地轨迹和分窗数据，不把报告或原始证据传给应用。
 
-用户要求赤沙跨区耐久且允许源码辅助时，在保留终端使用 node queue.mjs hold "<已授权工程绝对路径>" . 150 multi。每组秒数按用户要求替换。独立桌面需以 multi 模式就绪，核对回执中的 ink-multi 和 ink-idle。用 queue.mjs status 检查两组进度。crossed 只表示过桥，须以完整队列和报告为准，切勿将过桥时间当作耐久时长。
+用户要求赤沙跨区耐久且允许源码辅助时，短测在保留终端使用 node queue.mjs hold "<已授权工程绝对路径>" . 150 multi。每组秒数按用户要求替换。跨会话长测只从单独启动并保留的桌面接收器提交，勿在短命会话内运行管理器。独立桌面需以 multi commit 模式就绪，核对回执中的 ink-multi 和 ink-idle。用 queue.mjs status 检查两组进度。crossed 只表示过桥，须以完整队列和报告为准，切勿将过桥时间当作耐久时长。
 
-用户明确要求耐久配对且独立桌面已就绪时，在工具根目录执行 node desktop.mjs submit "<已授权工程绝对路径>" 3600。时长按用户指定秒数，最长每组 3600 秒。只提交一次，回执不明先检查，禁止重复启动。使用 node queue.mjs status <队列编号> 和每项 runner.mjs status 分别核验。队列编号不能交给 present_probe。宿主内 CLI 与普通用户桌面分开报告，缺少独立窗口时明确说明。详情见 M2.md。
+用户明确要求耐久配对且独立桌面已就绪时，在工具根目录执行 node desktop.mjs submit "<已授权工程绝对路径>" 3600 multi commit。时长按用户指定秒数，最长每组 3600 秒。只提交一次，回执不明先检查，禁止重复启动。使用 node queue.mjs status <队列编号> 和每项 runner.mjs status 分别核验。队列编号不能交给 present_probe。宿主内 CLI 与普通用户桌面分开报告，缺少独立窗口时明确说明。详情见 M2.md。
 
-新会话收到编号后在同一设备、账号和 TGK_HOME 下执行 node runner.mjs summary <id>。只有用户明确同意回传指定任务摘要时，才核对输出仅含 id、commit、tree、profile、status、samples、elapsed 和可选 version。优先调用 present_probe_json，唯一参数 json 为上述单行 JSON 原文字符串，内部数字不加引号。不要传入 status 命令的完整输出。旧版只有 present_probe 时使用原始对象和整数，逐字段核对回执。区分工具成功与界面显示。否则只在本地展示。无结果、摘要不符或状态 stale 均不能算通过。passed 仅代表对应模式在本次时长内满足采样条件。取消使用 node runner.mjs cancel <id> 并核对最终状态。
+新会话收到编号后在同一设备、账号和 TGK_HOME 下执行 node runner.mjs summary <id>。只有用户明确同意回传指定任务摘要时，才核对输出仅含 id、commit、tree、profile、status、samples、elapsed 和可选 version。仅调用原生 receipt，参数 json 为上述单行 JSON 原文字符串，内部数字不加引号。不传 status 完整输出。核对返回并始终在对话中复述任务编号、模式、状态、时长和样本数。若卡片只显示标题，提示切换会话后返回复查。工具调用成功不能证明界面可见。未授权或未发现 receipt 时只在本地展示。无结果、摘要不符或状态 stale 均不能算通过。passed 仅代表对应模式在本次时长内满足采样条件。取消使用 node runner.mjs cancel <id> 并核对最终状态。

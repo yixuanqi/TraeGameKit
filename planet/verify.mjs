@@ -50,12 +50,19 @@ try{
   const textReceipt=await tool('present_probe_json',{json:JSON.stringify(report)})
   assert.deepEqual(textReceipt.result?.structuredContent?.report,report)
   assert.equal(tools.find(t=>t.name==='present_probe_json')._meta.ui.resourceUri,tools.find(t=>t.name==='present_probe')._meta.ui.resourceUri)
-  const panel=tools.find(t=>t.name==='present_probe_json')._meta['trae/ui']
+  const exposed=tools.filter(t=>t._meta?.ui?.resourceUri&&t._meta.ui.visibility.includes('model')&&t.inputSchema.properties.json)
+  assert.deepEqual(exposed.map(t=>t.name),['receipt'])
+  assert.deepEqual(tools.find(t=>t.name==='present_probe')._meta.ui.visibility,['app'])
+  const latest=await tool('receipt',{json:JSON.stringify(report)})
+  assert.deepEqual(latest.result.structuredContent.report,report)
+  assert.ok(latest.result.content[0].text.includes(report.id))
+  assert.ok(latest.result.content[0].text.includes(report.elapsed+' 秒'))
+  const panel=tools.find(t=>t.name==='receipt')._meta['trae/ui']
   assert.equal(panel?.resultPresentation?.initial?.surface,'tool-panel')
   assert.deepEqual(panel,tools.find(t=>t.name==='show_app')._meta['trae/ui'])
   assert.equal((await tool('read_state',{})).result.structuredContent.report,null)
   for(const json of ['{','null','[]',JSON.stringify({...report,samples:'12'}),JSON.stringify({...report,elapsed:0}),JSON.stringify({...report,path:'forbidden'}),' '.repeat(1025)]){
-    const invalid=await tool('present_probe_json',{json})
+    const invalid=await tool('receipt',{json})
     assert.ok(invalid.error||invalid.result?.isError,'invalid JSON receipt accepted')
   }
   console.log('MCP receipt OK',report)
@@ -69,7 +76,7 @@ try{
   const html=resource.result?.contents.find(c=>c.uri===uri)?.text
   assert.ok(html,'MCP UI resource missing')
   const {verifyCard}=await import('./verify-card.mjs')
-  await verifyCard(html,textReceipt.result,report,async()=> (await tool('read_state',{})).result)
+  await verifyCard(html,latest.result,report,async()=> (await tool('read_state',{})).result)
   console.log('Local MCP Apps bridge: summary rendered',report.version??'legacy','(no TRAE host)')
   assert.equal(report.status,'passed')
 }finally{app.kill()}

@@ -21,18 +21,18 @@ export default defineApp<z.infer<typeof state>>({
     },
     present_probe:{
       description:'展示由用户授权回传的本地探针摘要。只回显，不持久化，不证明数据来源。',
-      input:summary,ui:true,
+      input:summary,ui:true,visibility:['app'],
       run(input){return receipt(input)}
     },
   },
   mcp(server){
     // Use the Kit show_app panel surface for this call only. Do not save the report.
-    registerAppTool(server,'present_probe_json',{
+    for(const name of ['receipt','present_probe_json'])registerAppTool(server,name,{
       description:'在工具面板展示已授权的 runner.mjs summary 单行 JSON。禁止传入日志、路径或原始状态。',
       inputSchema:z.strictObject({json:z.string().min(2).max(1024)}),
       outputSchema:state,
       _meta:{
-        ui:{resourceUri,visibility:['model','app']},
+        ui:{resourceUri,visibility:name==='receipt'?['model','app']:['app']},
         'trae/ui':{version:1,resultPresentation:{
           initial:{surface:'tool-panel'},expanded:{surface:'tool-panel'}
         }}
@@ -42,7 +42,11 @@ export default defineApp<z.infer<typeof state>>({
       let value:unknown
       try{value=JSON.parse(json)}catch{throw Error('Invalid summary JSON')}
       const data=receipt(value)
-      return {structuredContent:data,content:[{type:'text',text:JSON.stringify(data)}]}
+      const r=data.report
+      const text=name==='receipt'
+        ? ['TraeGameKit',r.profile,r.status,r.elapsed+' 秒',r.samples+' 个样本',r.id].join(' · ')
+        : JSON.stringify(data)
+      return {structuredContent:data,content:[{type:'text',text}]}
     })
   }
 })
