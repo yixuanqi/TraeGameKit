@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import {audit,profileIssues} from './listing.mjs'
+import {audit,profileIssues,verifyGallery} from './listing.mjs'
 
 const candidate=JSON.parse(fs.readFileSync(new URL('./trae-app.release.json',import.meta.url)))
 const categories=[{category_id:'development_workflow',enabled:true}]
@@ -39,4 +39,16 @@ test('reject swapped targets, login loss, review, private access or release drif
     change(after)
     assert.throws(()=>audit(before,after,'app_test',categories))
   }
+})
+
+test('gallery requires the same app, correct roles, order and distinct uploads',()=>{
+  const images=['cover','preview','preview','preview'].map((kind,i)=>({app_id:'app_test',kind,image_ref:'r'+i}))
+  const saved={cover_ref:'r0',preview_refs:['r1','r2','r3']}
+  const check=(list,p=saved)=>verifyGallery(p,list,'app_test')
+  assert.equal(check(images),3)
+  assert.throws(()=>check(images.slice(1)))
+  assert.throws(()=>check([images[0],...images.slice(1).reverse()]))
+  assert.throws(()=>check([{...images[0],kind:'preview'},...images.slice(1)]))
+  assert.throws(()=>check([{...images[0],app_id:'app_other'},...images.slice(1)]))
+  assert.throws(()=>check([images[0],images[1],images[1],images[3]],{...saved,preview_refs:['r1','r1','r3']}))
 })

@@ -24,6 +24,19 @@ export function profileIssues(p,categories){
   return {missing,advice}
 }
 
+// Compare ordered upload data with a saved release. Readiness is checked separately.
+export function verifyGallery(profile,images,id){
+  assert.ok(text(id)&&Array.isArray(images)&&images.length>=4&&images.length<=9,'expected cover and 3-8 previews')
+  const refs=images.map((img,i)=>{
+    assert.ok(img?.app_id===id&&img.kind===(i?'preview':'cover')&&text(img.image_ref),'wrong app or image type')
+    return img.image_ref
+  })
+  assert.ok(new Set(refs).size===refs.length,'repeated image')
+  assert.ok(profile?.cover_ref===refs[0]&&Array.isArray(profile.preview_refs)&&
+    profile.preview_refs.length===refs.length-1&&profile.preview_refs.every((v,i)=>v===refs[i+1]),'saved gallery differs')
+  return refs.length-1
+}
+
 export function audit(before,after,id,categories){
   assert.ok(id?.startsWith('app_'),'expected app required')
   for(const [a,policy] of [[before,'private'],[after,'public']]){
