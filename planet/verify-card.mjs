@@ -1,4 +1,5 @@
 // Local MCP Apps integration test only. No TRAE session or installation.
+import {readFileSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 import {build} from 'esbuild'
 import assert from 'node:assert/strict'
@@ -20,6 +21,13 @@ export async function verifyCard(html,result,r,readState){
     page.on('pageerror',e=>errors.push(e.message))
     await page.exposeFunction('readProbeState',readState)
     const url='https://tgk-local.invalid/'
+    // Direct visit without host or login. Never follow a real OAuth redirect.
+    const entry=readFileSync(new URL('./dist/index.html',import.meta.url),'utf8')
+    await page.route(url,route=>route.fulfill({contentType:'text/html',body:entry}),{times:1})
+    await page.goto(url)
+    await page.getByText('请在 TRAE 中打开 TraeGameKit',{exact:true}).waitFor()
+    assert.ok(await page.locator('#output').isHidden())
+    assert.match(await page.locator('#reconnect').innerText(),/执行器/)
     await page.route(url,route=>route.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':"worker-src 'none'"},
       body:'<iframe sandbox="allow-scripts" width="800" height="0"></iframe>'}))
     await page.goto(url)

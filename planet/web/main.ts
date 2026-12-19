@@ -20,6 +20,7 @@ function clear(message:string){
 }
 mountApp({name:'game-probe',version:'0.0.1',state,
   render({report:r}){
+    get('reconnect').hidden=true
     if(!r){
       if(!out.dataset.received){clear('等待任务摘要');empty.hidden=false}
       return
@@ -41,5 +42,9 @@ mountApp({name:'game-probe',version:'0.0.1',state,
     out.hidden=false
     out.dataset.received='1'
   },
-  onError(){empty.hidden=true;clear('连接失败，请核对宿主和登录状态')}
+  onError(){
+    clear(window.top===window.self?'请在 TRAE 中打开 TraeGameKit':'连接失败，请核对宿主和登录状态')
+    empty.hidden=true
+    get('reconnect').hidden=false
+  }
 })
