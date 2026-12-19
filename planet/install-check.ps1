@@ -38,6 +38,34 @@ try {
     throw 'Local fixture failed or receipt mismatch'
   }
   $summary | ConvertTo-Json -Compress
+
+  # Start in one process, cancel from another and wait for the worker to finalize.
+  $other = node runner.mjs start sample . 30 page commit $rev | ConvertFrom-Json
+  if ($LASTEXITCODE -or !$other.id -or $other.id -eq $start.id) { throw 'Missing independent task' }
+  function Wait-FixtureState([string]$TaskId, [string]$Phase) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+      Start-Sleep -Milliseconds 250
+      $job = node runner.mjs status $TaskId | ConvertFrom-Json
+      if ($LASTEXITCODE -or $job.id -ne $TaskId) { throw 'Cannot read task' }
+      if ($job.stage -eq 'finished') { return $job }
+      if ($Phase -eq 'sampling' -and $job.samples -gt 0) { return $job }
+    } while ($timer.Elapsed.TotalSeconds -lt 20)
+    throw "Timed out waiting for $Phase"
+  }
+  try {
+    $live = Wait-FixtureState $other.id sampling
+    if ($live.status -ne 'running' -or $live.samples -lt 1) { throw 'No live samples' }
+  } finally {
+    node runner.mjs cancel $other.id | Out-Null
+    if ($LASTEXITCODE) { throw 'Cannot request cancellation' }
+  }
+  $done = Wait-FixtureState $other.id finished
+  $receipt = node runner.mjs summary $other.id | ConvertFrom-Json
+  if ($LASTEXITCODE -or $done.status -ne 'cancelled' -or $receipt.status -ne 'cancelled' -or
+      $receipt.id -ne $other.id -or $receipt.commit -ne $rev -or $receipt.tree -ne $summary.tree -or
+      $receipt.samples -lt $live.samples) { throw 'Cancelled receipt mismatch' }
+  $receipt | ConvertTo-Json -Compress
 } finally {
   Pop-Location
   $env:TGK_HOME = $before
