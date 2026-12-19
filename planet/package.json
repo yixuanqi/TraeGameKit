@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@byted-trae/trae-app-kit": "0.1.0",
+    "@byted-trae/trae-app-runtime": "0.1.0",
     "@byted-trae/trae-app-tools": "0.1.1",
     "@modelcontextprotocol/ext-apps": "2.0.3",
     "@modelcontextprotocol/node": "2.1.2",

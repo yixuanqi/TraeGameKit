@@ -1,7 +1,9 @@
+import { registerAppTool } from '@byted-trae/trae-app-runtime/mcp'
 import { defineApp } from '@byted-trae/trae-app-kit'
 import { z } from 'zod'
 import { state, summary } from '../shared/schema.js'
 
+const resourceUri='ui://game-probe/app-v1.html'
 function receipt(input:unknown){
   const report=summary.parse(input)
   if(report.status==='passed' && (!report.samples||report.elapsed<3)) throw Error('Missing samples')
@@ -10,7 +12,7 @@ function receipt(input:unknown){
 
 export default defineApp<z.infer<typeof state>>({
   name:'game-probe',version:'0.0.1',state,initial:{report:null},
-  ui:{title:'TraeGameKit · 任务回执'},
+  ui:{resourceUri,title:'TraeGameKit · 任务回执'},
   tools:{
     probe_contract:{
       description:'读取应用协议和权限边界，不启动任务。',
@@ -22,15 +24,25 @@ export default defineApp<z.infer<typeof state>>({
       input:summary,ui:true,
       run(input){return receipt(input)}
     },
-    present_probe_json:{
-      description:'只接收用户授权的 runner.mjs summary 单行 JSON 摘要，避免宿主改写整数。严禁传入日志、路径、原始状态或额外字段。',
-      input:z.strictObject({json:z.string().min(2).max(1024)}),ui:true,
-      run({json}){
-        if(typeof json!=='string')throw Error('Expected summary text')
-        let value:unknown
-        try{value=JSON.parse(json)}catch{throw Error('Invalid summary JSON')}
-        return receipt(value)
+  },
+  mcp(server){
+    // Use the Kit show_app panel surface for this call only. Do not save the report.
+    registerAppTool(server,'present_probe_json',{
+      description:'在工具面板展示已授权的 runner.mjs summary 单行 JSON。禁止传入日志、路径或原始状态。',
+      inputSchema:z.strictObject({json:z.string().min(2).max(1024)}),
+      outputSchema:state,
+      _meta:{
+        ui:{resourceUri,visibility:['model','app']},
+        'trae/ui':{version:1,resultPresentation:{
+          initial:{surface:'tool-panel'},expanded:{surface:'tool-panel'}
+        }}
       }
-    }
+    },async ({json})=>{
+      if(typeof json!=='string')throw Error('Expected summary text')
+      let value:unknown
+      try{value=JSON.parse(json)}catch{throw Error('Invalid summary JSON')}
+      const data=receipt(value)
+      return {structuredContent:data,content:[{type:'text',text:JSON.stringify(data)}]}
+    })
   }
 })

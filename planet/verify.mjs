@@ -50,6 +50,10 @@ try{
   const textReceipt=await tool('present_probe_json',{json:JSON.stringify(report)})
   assert.deepEqual(textReceipt.result?.structuredContent?.report,report)
   assert.equal(tools.find(t=>t.name==='present_probe_json')._meta.ui.resourceUri,tools.find(t=>t.name==='present_probe')._meta.ui.resourceUri)
+  const panel=tools.find(t=>t.name==='present_probe_json')._meta['trae/ui']
+  assert.equal(panel?.resultPresentation?.initial?.surface,'tool-panel')
+  assert.deepEqual(panel,tools.find(t=>t.name==='show_app')._meta['trae/ui'])
+  assert.equal((await tool('read_state',{})).result.structuredContent.report,null)
   for(const json of ['{','null','[]',JSON.stringify({...report,samples:'12'}),JSON.stringify({...report,elapsed:0}),JSON.stringify({...report,path:'forbidden'}),' '.repeat(1025)]){
     const invalid=await tool('present_probe_json',{json})
     assert.ok(invalid.error||invalid.result?.isError,'invalid JSON receipt accepted')
@@ -65,7 +69,7 @@ try{
   const html=resource.result?.contents.find(c=>c.uri===uri)?.text
   assert.ok(html,'MCP UI resource missing')
   const {verifyCard}=await import('./verify-card.mjs')
-  await verifyCard(html,reply.result,report,async()=> (await tool('read_state',{})).result)
+  await verifyCard(html,textReceipt.result,report,async()=> (await tool('read_state',{})).result)
   console.log('Local MCP Apps bridge: summary rendered',report.version??'legacy','(no TRAE host)')
   assert.equal(report.status,'passed')
 }finally{app.kill()}
