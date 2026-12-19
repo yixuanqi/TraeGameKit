@@ -54,7 +54,10 @@ if(create){
   }
   if(jobs[0].preflight.head!==jobs[1].preflight.head||(!versions&&(jobs[0].commit!==jobs[1].commit||jobs[0].tree!==jobs[1].tree)))throw Error('game changed during preparation')
   if(process.env.TGK_EXPECT_COMMIT&&jobs[0].commit!==process.env.TGK_EXPECT_COMMIT)throw Error('desktop game revision changed')
-  q={id,repo,jobs,segments,versions,video,status:'queued'}
+  const after=action==='guard'?process.env.TGK_AFTER_PAIR:undefined
+  if(after!==undefined&&(!valid(after)||versions||choice!=='commit'))throw Error('invalid predecessor')
+  q={id,repo,jobs,segments,versions,video,status:'queued',after}
+  if(after)predecessor()
   await save()
   }catch(e){for(const j of jobs)if(j.version==='workspace')cleanup(job(j));throw e}
 }else{
@@ -93,12 +96,13 @@ else if(action==='start'){
   }
   if(['running','queued'].includes(q.status)&&((q.manager&&!alive(q.manager))||Date.now()-q.heartbeat>45000))q.status='stale'
   if(q.status==='stale')q.reason=alive(q.manager)?'manager heartbeat expired':q.manager?'manager missing':'manager never started'
+  if(q.after&&!q.released&&['running','queued'].includes(q.status))q.waitingForControl=q.after
   // Read-through only. The owner alone can change the persisted queue.
   if(action==='status')for(const j of q.jobs){
     if(j.status==='waiting')continue
     const s=read(state(j))
     if(s.id!==j.id||s.profile!==j.profile||s.commit!==j.commit||s.tree!==j.tree)throw Error('job mismatch')
-    j.elapsed=s.elapsed;j.samples=s.samples
+    j.elapsed=s.elapsed;j.samples=s.samples;j.reason=s.reason
     j.progress={seconds:s.seconds,stage:s.objective?.stage??s.stage,region:s.game?.last?.region,
       deaths:s.game?.deaths,respawns:s.game?.respawns,exploredPct:s.game?.last?.exploredPct,
       cells:s.navigation?.uniqueCells,eastCells:s.navigation?.eastCells,activeMs:s.navigation?.activeMs,
@@ -141,6 +145,36 @@ async function interrupt(j,reason,exit){
   log({job:j.id,reason,exit})
   j.status='failed'
 }
+// Only a desktop owner can request a serial rerun. Never trust a mailbox path.
+function predecessor(){
+  if(!valid(q.after)||q.after===id)throw Error('invalid predecessor')
+  const prior=read(path.join(root,'pair-'+q.after,'queue.json'))
+  if(prior.id!==q.after||prior.repo!==q.repo||prior.jobs.length!==2||
+    prior.jobs.some((j,i)=>j.commit!==q.jobs[i].commit||j.tree!==q.jobs[i].tree||
+      j.profile!==q.jobs[i].profile||j.version!=='commit'))throw Error('predecessor mismatch')
+  return prior
+}
+async function waitForControl(){
+  if(!q.after||q.released||q.jobs.some(j=>j.status!=='waiting'))return
+  log({event:'waiting for control',after:q.after})
+  while(!fs.existsSync(stop)){
+    const prior=predecessor()
+    if(['passed','failed'].includes(prior.status)&&prior.jobs[1].status==='passed'){
+      q.released=Date.now()
+      await save()
+      log({event:'control finished',after:q.after})
+      return
+    }
+    if(!['queued','running'].includes(prior.status)||!Number.isFinite(prior.heartbeat)||Date.now()-prior.heartbeat>45000){
+      q.reason='prior control interrupted or stale'
+      log({reason:q.reason,after:q.after})
+      fs.writeFileSync(stop,'')
+      return
+    }
+    await save()
+    await sleep(1000)
+  }
+}
 async function supervise(){
   let lock=path.join(dir,'manager.lock')
   // Never replace a lock. Concurrent recovery attempts compete for the same next generation.
@@ -156,6 +190,7 @@ async function supervise(){
     if(!['running','queued'].includes(q.status))throw Error('queue already closed')
     q.manager=process.pid;q.status='running';await save()
     log({event:'manager ready',manager:process.pid,parent:process.ppid,generation,action})
+    await waitForControl()
     for(const j of q.jobs){
       if(!['waiting','running'].includes(j.status))continue
       let s=read(state(j))

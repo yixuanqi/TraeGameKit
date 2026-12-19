@@ -158,4 +158,72 @@ test('watchdog terminates a nonresponsive worker and records the failure',async(
   assert.deepEqual(result.jobs.map(j=>j.status),['failed','passed'])
   assert.equal(read(path.join(home,q.jobs[0].id,'failure.json')).reason,'heartbeat timeout')
 })
+
+test('desktop owner matches the requested mode and waits for the prior control',async t=>{
+  const prior=call('prepare','.','fixture','4','page','commit')
+  const prevFile=path.join(home,'pair-'+prior.id,'queue.json')
+  const previous=read(prevFile)
+  const host=spawn(process.execPath,['desktop.mjs','listen','.','fixture','page','commit'],{
+    env:{...env,TGK_AFTER_PAIR:prior.id},stdio:['ignore','pipe','inherit']})
+  const exit=once(host,'exit')
+  const ready=JSON.parse((await once(host.stdout,'data'))[0])
+  const send=(mode,version='commit')=>JSON.parse(execFileSync(process.execPath,
+    ['desktop.mjs','submit','.', '4',mode,version],{env:{...env,TGK_AFTER_PAIR:prior.id},stdio:'pipe'}))
+  let receipt
+  t.after(async()=>{
+    if(host.exitCode===null){
+      if(receipt){call('cancel',receipt.id);await exit}
+      else host.kill()
+    }
+  })
+  assert.equal(ready.after,prior.id)
+  assert.throws(()=>send('multi'))
+  assert.throws(()=>send('page','workspace'))
+  receipt=send('page')
+  assert.equal(receipt.after,prior.id)
+  const pair=path.join(home,'pair-'+receipt.id)
+  await sleep(1350)
+  const waiting=call('status',receipt.id)
+  assert.deepEqual(waiting.jobs.map(j=>j.status),['waiting','waiting'])
+  assert.equal(waiting.waitingForControl,prior.id)
+  assert.ok(waiting.manager)
+  assert.notEqual(waiting.manager,host.pid)
+  assert.ok(waiting.heartbeat>receipt.heartbeat)
+  assert.equal(previous.status,'queued')
+  assert.equal(call('run',prior.id).status,'passed')
+  assert.equal((await exit)[0],0)
+  assert.equal(read(path.join(pair,'queue.json')).status,'passed')
+  assert.equal(read(prevFile).status,'passed')
+})
+
+test('desktop guard refuses stale or mismatched predecessors without launching a browser',()=>{
+  const prior=call('prepare','.','fixture','4','page','commit')
+  const file=path.join(home,'pair-'+prior.id,'queue.json')
+  const before=read(file)
+  const guard=()=>execFileSync(process.execPath,['queue.mjs','guard','.','fixture','4','page','commit'],{
+    env:{...env,TGK_AFTER_PAIR:prior.id},encoding:'utf8',stdio:'pipe',timeout:15000})
+  before.heartbeat=Date.now()-60000
+  fs.writeFileSync(file,JSON.stringify(before))
+  const last=JSON.parse(guard().trim().split('\n').at(-1))
+  assert.equal(last.reason,'prior control interrupted or stale')
+  assert.equal(last.status,'cancelled')
+  assert.ok(last.jobs.every(j=>j.status==='cancelled'&&!j.pid))
+  before.jobs[0].tree='different'
+  fs.writeFileSync(file,JSON.stringify(before))
+  assert.throws(guard,/predecessor mismatch/)
+})
+
+test('cancelling the desktop wait leaves the prior queue untouched',async()=>{
+  const prior=call('prepare','.','fixture','4','page','commit')
+  const child=spawn(process.execPath,['queue.mjs','guard','.','fixture','4','page','commit'],{
+    env:{...env,TGK_AFTER_PAIR:prior.id}})
+  const exit=once(child,'exit')
+  const queued=JSON.parse((await once(child.stdout,'data'))[0])
+  call('cancel',queued.id)
+  assert.equal((await exit)[0],0)
+  const cancelled=call('status',queued.id)
+  assert.equal(cancelled.status,'cancelled')
+  assert.ok(cancelled.jobs.every(j=>j.status==='cancelled'&&!j.pid))
+  assert.equal(call('status',prior.id).status,'queued')
+})
 test.after(()=>fs.rmSync(home,{recursive:true,force:true}))
