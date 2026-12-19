@@ -8,12 +8,36 @@ const requests=[
   '请向我确认可信的本地执行器、游戏仓库、静态目录和 Git 提交。核对版本后，在独立浏览器检查页面 60 秒，返回任务编号。只在本机保存结果。',
   '请先问我任务编号和本机执行环境，再查询对应任务的版本、状态、时长和采样数。不要重新启动任务，未经同意不要回传。'
 ]
-const choices=get('guide').querySelectorAll('button')
-get('request').textContent=requests[0]
-choices.forEach((button,index)=>button.addEventListener('click',()=>{
-  get('request').textContent=requests[index]
-  choices.forEach(choice=>choice.setAttribute('aria-pressed',String(choice===button)))
-}))
+const tips=[
+  'Windows 首次使用需单独准备本地执行器。先检查环境，再决定是否安装。',
+  '在独立浏览器中运行已提交的静态页面，记录任务编号。页面检查不包含自动战斗或地图探索。',
+  '请使用启动任务的电脑、账号和任务目录。只在项目会话中提供编号，不需要上传原始日志。'
+]
+const choices=get('guide').querySelectorAll('button[aria-pressed]')
+const seconds=get('seconds') as HTMLSelectElement
+const feedback=get('feedback'), request=get('request')
+const hint=feedback.textContent
+function choose(index:number){
+  get('timing').hidden=index!==1
+  get('tip').textContent=tips[index]
+  request.textContent=requests[index].replace('60 秒',seconds.value+' 秒')
+  choices.forEach((choice,i)=>choice.setAttribute('aria-pressed',String(i===index)))
+  feedback.textContent=hint
+}
+choices.forEach((button,index)=>button.addEventListener('click',()=>choose(index)))
+seconds.addEventListener('change',()=>choose(1))
+choose(0)
+get('copy').addEventListener('click',async()=>{
+  const value=request.textContent!
+  try{
+    await navigator.clipboard.writeText(value)
+    if(request.textContent===value)feedback.textContent='已复制，请在 TRAE 项目会话中发送。'
+  }catch{
+    if(request.textContent!==value)return
+    window.getSelection()?.selectAllChildren(request)
+    feedback.textContent='请手动复制上方提示词。'
+  }
+})
 const labels={
   queued:['等待执行','尚未开始采样。请核对队列和前置任务。'],
   running:['采样中','这是上次回传的进度。请用任务编号确认心跳和采样数仍在增长。'],
@@ -56,7 +80,7 @@ mountApp({name:'game-probe',version:'0.0.1',state,
     out.dataset.received='1'
   },
   onError(){
-    clear(window.top===window.self?'请在 TRAE 中打开 TraeGameKit':'连接失败，请核对宿主和登录状态')
+    clear(window.top===window.self?'准备本地游戏测试':'连接失败，请核对宿主和登录状态')
     empty.hidden=true
     get('reconnect').hidden=false
   }

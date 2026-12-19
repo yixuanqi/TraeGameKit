@@ -25,8 +25,15 @@ export async function verifyCard(html,result,r,readState){
     const entry=readFileSync(new URL('./dist/index.html',import.meta.url),'utf8')
     await page.route(url,route=>route.fulfill({contentType:'text/html',body:entry}),{times:1})
     await page.goto(url)
-    await page.getByText('请在 TRAE 中打开 TraeGameKit',{exact:true}).waitFor()
+    await page.getByText('准备本地游戏测试',{exact:true}).waitFor()
+    await page.getByText(/未连接回执服务/).waitFor()
+    await page.getByRole('button',{name:'测试页面'}).click()
+    await page.getByLabel('检查时长').selectOption('300')
+    assert.match(await page.locator('#request').innerText(),/300 秒/)
+    await page.getByRole('button',{name:'复制提示词'}).click()
+    await page.getByText(/已复制|请手动复制/).waitFor()
     assert.ok(await page.locator('#output').isHidden())
+    await page.locator('#reconnect summary').click()
     assert.match(await page.locator('#reconnect').innerText(),/执行器/)
     await page.setViewportSize({width:320,height:640})
     await page.getByRole('button',{name:'查询已有任务'}).click()
@@ -60,6 +67,7 @@ export async function verifyCard(html,result,r,readState){
     await page.evaluate(reply=>window.deliver(reply),result)
     const out=card.locator('#output[data-received="1"]')
     await out.waitFor()
+    assert.ok(await card.locator('#guide').isHidden())
     // A host with no initial card height must receive a usable size, including after reflow.
     const checkHeight=()=>out.evaluate(async node=>{
       const doc=node.ownerDocument, win=doc.defaultView
@@ -75,7 +83,7 @@ export async function verifyCard(html,result,r,readState){
     }
     assert.equal(await card.locator('#jobStatus').getAttribute('data-status'),r.status)
     assert.equal(await card.locator('#source').textContent(),r.version==='workspace'?'工作区快照':r.version==='commit'?'Git 提交':'版本类型未知')
-    const details=card.locator('details')
+    const details=out.locator('details')
     await details.locator('summary').click()
     await page.locator('iframe').evaluate(frame=>frame.width='320')
     await checkHeight()
