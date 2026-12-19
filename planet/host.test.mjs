@@ -57,7 +57,7 @@ test('Windows named pipe reachability',{skip:process.platform!=='win32'},async t
   assert.equal((await inspect(base)).find(h=>h.discovery_path===file).status,'reachable')
 })
 
-import {checkPrivate} from './verify-private.mjs'
+import {checkPrivate,checkPublicUpdate} from './verify-private.mjs'
 import {createHash} from 'node:crypto'
 
 test('private receipts must agree on the active version and private target',()=>{
@@ -70,6 +70,20 @@ test('private receipts must agree on the active version and private target',()=>
     deployment_target:{deploy_target_id:'t',display_status:'online',access_policy:'private'},market_listing:{state:'never_published'}}
   const verify=(a,r)=>checkPrivate(a,r,upload,bytes,'app_test')
   assert.equal(verify(app,release).version,2)
+  const before={...app,deployment_target:{...app.deployment_target,access_policy:'public'}}
+  const next={...release,release_id:'r2',replaces_release_id:'r',version_number:'3',
+    deployment:{...release.deployment,deployment_id:'d2'}}
+  const after={...before,current_release:next}
+  const update=(a=after,r=next)=>checkPublicUpdate(before,a,r,upload,bytes,'app_test',3)
+  assert.equal(update().access,'public')
+  assert.equal(update(after,{...next,status:'ready',is_current:false}).version,'3')
+  assert.throws(()=>update(after,{...next,status:'failed'}),/release/)
+  assert.throws(()=>update({...after,current_release:{...next,status:'ready'}}),/release/)
+  assert.throws(()=>verify(before,release),/access/)
+  assert.throws(()=>update({...after,one_click_login_enabled:false}),/capabilities/)
+  assert.throws(()=>update({...after,current_release:{...next,replaces_release_id:'other'}}),/lineage/)
+  assert.throws(()=>update(after,{...next,release_id:'unrelated'}),/release/)
+  assert.throws(()=>update(before,release),/lineage/)
   assert.throws(()=>verify({...app,deployment_target:{...app.deployment_target,deploy_target_id:'other'}},release),/access/)
   assert.throws(()=>verify(app,{...release,version_number:1}),/release/)
   assert.throws(()=>verify(app,{...release,deployment:{...release.deployment,deploy_target_id:'other'}}),/deployment/)
