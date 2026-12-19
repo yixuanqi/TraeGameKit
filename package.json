@@ -7,7 +7,7 @@
   "scripts": {
     "test": "node --test --test-concurrency=1 test.mjs m21.test.mjs goal.test.mjs multi.test.mjs adaptive.test.mjs m24.test.mjs profile.test.mjs versions.test.mjs acceptance.test.mjs recovery.test.mjs",
     "probe": "node runner.mjs",
-    "verify:local": "npm test && node --test planet/host.test.mjs && npm --prefix planet run build && npm --prefix planet run check && node planet/verify.mjs --run . fixture 6 page"
+    "verify:local": "npm test && node --test planet/host.test.mjs planet/listing.test.mjs && npm --prefix planet run build && npm --prefix planet run check && node planet/verify.mjs --run . fixture 6 page"
   },
   "dependencies": {"playwright-core": "1.56.1"}
 }

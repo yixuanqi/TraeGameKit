@@ -1,1 +1,38 @@
-{"schema_version":1,"hosting_mode":"hosted","enable_one_click_login":true,"profile":{"name":"TraeGameKit","summary":"核对本地浏览器测试的任务摘要。","description":"配合本地执行器核对游戏版本、测试时长、样本数和状态。仅展示主动提交的摘要，无权读取本地工程。","usage_guide":"先在本机准备 TraeGameKit 执行器，在项目会话指定授权的静态目录和版本，取得任务编号后按需回传摘要。","tags":["游戏","测试"]},"package":{"descriptor_url":"/package/index.json"},"has_global_ui":true}
+{
+  "schema_version": 1,
+  "hosting_mode": "hosted",
+  "enable_one_click_login": true,
+  "profile": {
+    "name": "TraeGameKit",
+    "summary": "让 TRAE 在本机检查 H5 游戏，按任务编号核对版本、运行时长和采样结果。",
+    "description": "选定一个 Git 提交，在独立浏览器里运行静态游戏页面。你可以继续开发，稍后在同一台电脑上用任务编号查询进度或取消测试。经你同意，应用才会显示指定任务的摘要。源码、日志和录像留在本机。需要另行安装可信的本地执行器，并授权项目会话使用终端。通用检查只覆盖页面运行，地图探索需要游戏适配。长时间无人值守仍在验证中。",
+    "usage_guide": "先在本机准备 TraeGameKit 执行器，在项目会话指定授权的静态目录和版本，取得任务编号后按需回传摘要。",
+    "tags": [
+      "游戏",
+      "测试"
+    ],
+    "category_ids": [
+      "development_workflow"
+    ],
+    "display_config": {
+      "recommended_queries": [
+        {
+          "description": "首次使用，检查本机环境",
+          "prompt": "请先确认我指定的 TraeGameKit 执行器目录，再检查 Node.js、Git、Chrome 和依赖。只报告缺项，不自动下载安装，也不回传。"
+        },
+        {
+          "description": "检查一个已提交的游戏版本",
+          "prompt": "请先问我可信的静态游戏目录和 Git 提交，核对版本后运行 60 秒页面检查，告诉我任务编号。我未同意前不要回传摘要。"
+        },
+        {
+          "description": "在新会话中查进度",
+          "prompt": "请向我确认本机任务编号和运行环境，核对版本、状态、已运行时长与采样数。先在会话里说明结果，询问我是否同意向应用回传这条摘要。"
+        }
+      ]
+    }
+  },
+  "package": {
+    "descriptor_url": "/package/index.json"
+  },
+  "has_global_ui": true
+}
