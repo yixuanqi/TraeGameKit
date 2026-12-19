@@ -3,6 +3,17 @@ import { state } from '../shared/schema.js'
 
 const get=(id:string)=>document.getElementById(id)!
 const status=get('jobStatus'), out=get('output'), empty=get('empty')
+const requests=[
+  '请先问我可信的本地执行器目录，再检查 TraeGameKit、Node.js 22 或更高版本、Git 和 Chrome。列出缺项，不安装、不运行游戏、不回传。',
+  '请向我确认可信的本地执行器、游戏仓库、静态目录和 Git 提交。核对版本后，在独立浏览器检查页面 60 秒，返回任务编号。只在本机保存结果。',
+  '请先问我任务编号和本机执行环境，再查询对应任务的版本、状态、时长和采样数。不要重新启动任务，未经同意不要回传。'
+]
+const choices=get('guide').querySelectorAll('button')
+get('request').textContent=requests[0]
+choices.forEach((button,index)=>button.addEventListener('click',()=>{
+  get('request').textContent=requests[index]
+  choices.forEach(choice=>choice.setAttribute('aria-pressed',String(choice===button)))
+}))
 const labels={
   queued:['等待执行','尚未开始采样。请核对队列和前置任务。'],
   running:['采样中','这是上次回传的进度。请用任务编号确认心跳和采样数仍在增长。'],
@@ -12,6 +23,7 @@ const labels={
   stale:['任务失联','请核对管理器和工作进程。确认原任务退出前不要重复启动。']
 }
 function clear(message:string){
+  get('guide').hidden=false
   out.hidden=true
   delete out.dataset.received
   delete status.dataset.status
@@ -26,6 +38,7 @@ mountApp({name:'game-probe',version:'0.0.1',state,
       return
     }
     empty.hidden=true
+    get('guide').hidden=true
     const work=r.version==='workspace'
     const [title,advice]=labels[r.status]
     status.dataset.status=r.status
