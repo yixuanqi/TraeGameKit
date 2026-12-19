@@ -2,7 +2,14 @@ import { mountApp } from '@byted-trae/trae-app-kit/web'
 import { state } from '../shared/schema.js'
 
 const get=(id:string)=>document.getElementById(id)!
-const status=get('jobStatus'), out=get('output'), empty=get('empty')
+const status=get('jobStatus'), out=get('output')
+const manual=get('manual') as HTMLDialogElement
+get('help').addEventListener('click',()=>manual.showModal())
+function reveal(el:HTMLElement){
+  el.classList.remove('enter')
+  void el.offsetWidth
+  el.classList.add('enter')
+}
 const requests=[
   '请先问我可信的本地执行器目录，再检查 TraeGameKit、Node.js 22 或更高版本、Git 和 Chrome。列出缺项，不安装、不运行游戏、不回传。',
   '请向我确认可信的本地执行器、游戏仓库、静态目录和 Git 提交。核对版本后，在独立浏览器检查页面 60 秒，返回任务编号。只在本机保存结果。',
@@ -18,6 +25,8 @@ const seconds=get('seconds') as HTMLSelectElement
 const feedback=get('feedback'), request=get('request')
 const hint=feedback.textContent
 function choose(index:number){
+  get('guide').dataset.choice=String(index)
+  reveal(request)
   get('timing').hidden=index!==1
   get('tip').textContent=tips[index]
   request.textContent=requests[index].replace('60 秒',seconds.value+' 秒')
@@ -27,7 +36,8 @@ function choose(index:number){
 choices.forEach((button,index)=>button.addEventListener('click',()=>choose(index)))
 seconds.addEventListener('change',()=>choose(1))
 choose(0)
-get('copy').addEventListener('click',async()=>{
+function copyAction(button:string,request:HTMLElement,feedback:HTMLElement){
+  get(button).addEventListener('click',async()=>{
   const value=request.textContent!
   try{
     await navigator.clipboard.writeText(value)
@@ -38,6 +48,9 @@ get('copy').addEventListener('click',async()=>{
     feedback.textContent='请手动复制上方提示词。'
   }
 })
+}
+copyAction('copy',request,feedback)
+copyAction('copyQuery',get('prompt'),get('follow'))
 const labels={
   queued:['等待执行','尚未开始采样。请核对队列和前置任务。'],
   running:['采样中','这是上次回传的进度。请用任务编号确认心跳和采样数仍在增长。'],
@@ -47,6 +60,7 @@ const labels={
   stale:['任务失联','请核对管理器和工作进程。确认原任务退出前不要重复启动。']
 }
 function clear(message:string){
+  get('intro').hidden=false
   get('guide').hidden=false
   out.hidden=true
   delete out.dataset.received
@@ -58,11 +72,12 @@ mountApp({name:'game-probe',version:'0.0.1',state,
   render({report:r}){
     get('reconnect').hidden=true
     if(!r){
-      if(!out.dataset.received){clear('等待任务摘要');empty.hidden=false}
+      if(!out.dataset.received){clear('等待任务摘要')}
       return
     }
-    empty.hidden=true
     get('guide').hidden=true
+    get('intro').hidden=true
+    get('follow').textContent='在原项目会话中继续核对。'
     const work=r.version==='workspace'
     const [title,advice]=labels[r.status]
     status.dataset.status=r.status
@@ -78,10 +93,10 @@ mountApp({name:'game-probe',version:'0.0.1',state,
     get('prompt').textContent='在本机查询任务 '+r.id+'，确认产物标识为 '+r.tree+'。'+next+'不要上传原始数据。'
     out.hidden=false
     out.dataset.received='1'
+    reveal(out)
   },
   onError(){
     clear(window.top===window.self?'准备本地游戏测试':'连接失败，请核对宿主和登录状态')
-    empty.hidden=true
     get('reconnect').hidden=false
   }
 })

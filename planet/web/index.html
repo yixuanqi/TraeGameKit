@@ -4,48 +4,159 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TraeGameKit · 测试回执</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0d191e;color:#edf6f5;font:14px/1.65 system-ui,sans-serif;color-scheme:dark}
-main{max-width:860px;margin:auto;padding:clamp(14px,4vw,32px)}
-header,section,footer{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-header{color:#83e2ca;font-weight:700}header span,small,footer,dt{color:#a4bcc0;font-size:12px;font-weight:400}
-header span{margin-left:auto}svg{width:26px;height:26px}
-article{margin:20px 0 12px;padding:clamp(14px,3vw,24px);border:1px solid #2d454b;background:#15272d;border-radius:16px}
-h1{font-size:22px;line-height:1.4;margin:0}p{color:#c2d5d9;margin:10px 0}
-#jobStatus{color:#8cdefc}#jobStatus[data-status=passed]{color:#82e2be}#jobStatus:is([data-status=failed],[data-status=stale]){color:#ffad91}
-#profile{font:13px monospace;color:#ccdadb}#source{margin-left:auto;color:#b8cfca}
-dl{margin:14px 0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
-dl div{background:#0e1f24;border-radius:10px;padding:10px 14px}
-dd{font:600 24px/1.5 system-ui;font-variant-numeric:tabular-nums;margin:0;overflow-wrap:anywhere}
-summary{cursor:pointer;color:#83e2ca;padding:8px 0}
-code{display:block;overflow-wrap:anywhere;font-size:13px;margin:2px 0 8px;color:#e2edee}
-#guide{margin-top:18px;border-top:1px solid #2d454b;padding-top:16px}
-#guide button{font:inherit;cursor:pointer;border-radius:8px;padding:7px 12px;border:1px solid #547279;color:#edf6f5;background:#15272d}
-#guide #copy,#guide button[aria-pressed=true]{background:#83e2ca;color:#0d191e;border-color:#83e2ca}
-#guide section{gap:8px;margin:12px 0}
-#prompt,#request{padding:10px 12px;background:#20373c;border-radius:8px;overflow-wrap:anywhere;user-select:all}
-footer{line-height:1.5}ol{padding-left:1.5em;color:#c7d9dc}li{padding:4px 0}li::marker{color:#83e2ca}
-#guide #copy{font-weight:650;margin-left:auto}
-#guide button:focus-visible,select:focus-visible{outline:2px solid #8cdefc;outline-offset:3px}
-#guide select{font:inherit;padding:5px 9px;border-radius:8px;background:#0d191e;color:inherit}
-#guide [hidden]{display:none}
-#guide #request{padding:18px;font-size:16px;line-height:1.8;border-left:3px solid #83e2ca;background:#0d1d22}
-#guide strong{font-size:16px}
-#guide .actions{margin-bottom:0}
-#reconnect{color:#edcf99;font-size:13px;margin-top:16px}
-#reconnect summary{color:inherit}
-@media(min-width:650px){#guide button{padding:9px 18px}h1{font-size:28px}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{color-scheme:dark;--ink:#f5f4ff;--sub:#b7bad6;--line:#393b5b;--accent:#69ebd2;--shade:#193b40}
+body{margin:0;color:var(--ink);background:#101124;font:15px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif}
+main{width:min(100%,920px);margin:auto;padding:18px 24px 22px}
+header,.row,.actions,.meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{margin-bottom:16px;font-size:20px;letter-spacing:-.6px;font-weight:750}
+header svg{width:34px;color:#9b8bff}
+button,select{color:inherit;font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:10px;background:#222440;padding:8px 14px}
+button{font-weight:650;transition:transform .16s,background-color .16s,border-color .16s}
+button:hover{border-color:var(--ink);transform:translateY(-2px)}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:3px solid #ffe588;outline-offset:3px}
+#help{margin-left:auto;font-size:14px;display:flex;gap:8px;align-items:center}
+#help span{border:1px solid currentColor;border-radius:50%;line-height:16px;width:18px}
+article{background:#1a1c35;border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.hero{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:center;min-height:clamp(152px,21vw,190px);padding:24px 30px}
+.sky,.hero:after{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+.hero:after{content:"";background:linear-gradient(90deg,#161735 3%,#1e1b48ed 24%,#2a2056ae 40%,transparent 64%);z-index:-1}
+h1,h2,p,dl,dd{margin:0}
+h1{font-size:clamp(25px,4vw,36px);line-height:1.25;letter-spacing:.02em;text-shadow:0 2px 0 #282051}
+.hero p,.meta{margin-top:10px;color:#f1eaff;font-size:14px}
+.meta:empty,#profile:empty,#source:empty{display:none}
+#profile,#source{background:#131631d9;border:1px solid #ffffff3b;border-radius:6px;padding:2px 9px}
+#profile,code,dd{font-family:Consolas,monospace}
+#jobStatus[data-status=passed]{color:#92f8cd}
+#jobStatus:is([data-status=failed],[data-status=stale]){color:#ffb198}
+#jobStatus[data-status=running]{color:#94eaff}
+#guide,#output{padding:24px 28px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+nav button{display:flex;justify-content:center;align-items:center;gap:10px;padding:14px 4px;color:#eeefff;background:#232540;font-size:16px}
+nav button:nth-child(1),#guide[data-choice="0"]{--accent:#69ebd2;--shade:#15383e}
+nav button:nth-child(2),#guide[data-choice="1"]{--accent:#ffbf79;--shade:#422e31}
+nav button:nth-child(3),#guide[data-choice="2"]{--accent:#c1a5ff;--shade:#352b55}
+nav svg{width:24px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--shade);box-shadow:inset 0 -3px var(--accent)}
+#tip,#advice{color:#d0d2e9;margin:16px 0}
+#timing{display:block;margin-bottom:14px}
+select{margin-left:8px;padding:6px 10px}
+#prompt,#request{background:#10132a;border:1px solid #353855;border-radius:12px;padding:16px 18px;overflow-wrap:anywhere;user-select:all;line-height:1.8}
+#request{border-left:4px solid var(--accent)}
+.actions{margin-top:16px;justify-content:space-between}
+.actions small{flex:1 1 180px}
+.primary{color:#11172b;background:var(--accent);border:none;padding:11px 20px;font-size:15px}
+.primary:hover{border-color:transparent;filter:brightness(1.1)}
+#reconnect{border-top:1px solid var(--line);padding:0 28px;color:var(--sub);font-size:13px}
+#reconnect p{padding-bottom:14px}
+summary{padding:12px 0;cursor:pointer;color:#bfb0ff;font-weight:600}
+#reconnect summary{color:#e6c79e}
+small,footer,dt{color:var(--sub);font-size:13px}
+footer{padding:13px 4px 0;display:flex;gap:7px;align-items:baseline}
+footer:before{content:"◆";color:#9487fc;font-size:10px}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+dl div{padding:14px;background:#11152d;border-radius:12px}
+dd{font-size:28px;font-weight:bold;color:#70eed6;overflow-wrap:anywhere}
+dl div+div dd{color:#ffc17a}
+code{display:block;overflow-wrap:anywhere;color:#ebe6ff;margin:4px 0 10px}
+#output details{border-block:1px solid var(--line);margin-bottom:16px}
+dialog{color:var(--ink);background:#20213f;border:1px solid #54577e;border-radius:18px;width:min(440px,92%);padding:24px}
+dialog::backdrop{background:#090b1acc}
+ol{padding-left:22px}li{margin:14px 0;color:#d9dcfa}li::marker{color:#71f1d6;font-weight:800}
+dialog button{width:100%}
+@keyframes drift{50%{transform:translate(1px,-1.5px)}}
+@keyframes flicker{50%{opacity:.35}}
+@keyframes reveal{from{opacity:.25;transform:translateY(5px)}}
+.ship{animation:drift 3.6s ease-in-out infinite}
+.stars{animation:flicker 2.4s ease-in-out infinite}
+.trail{animation:flicker .65s ease-in-out infinite}
+.enter{animation:reveal .23s ease-out}
+@media(max-width:700px){
+main{padding:12px}header{margin-bottom:12px}
+.hero{padding:20px;min-height:140px}
+.sky{width:100%;height:100%;object-fit:cover}
+.hero:after{background:linear-gradient(90deg,#191734 0%,#201c46e8 32%,transparent 80%)}
+.hero p{max-width:52%}
+#guide,#output{padding:16px}
+#reconnect{padding:0 16px}
+nav{gap:7px}nav button{font-size:14px;flex-direction:column;gap:4px;padding:10px 2px}
+}
+@media(max-width:510px){
+main{padding:9px}header{font-size:18px}#help{font-size:13px;padding:6px 10px}
+.hero{min-height:176px;justify-content:flex-end;padding:0 15px 15px}
+.sky{height:108px}
+.hero:after{background:linear-gradient(transparent 32%,#1a1c35 62%)}
+.hero p{margin-top:6px;max-width:none;font-size:13px}
+#guide,#output{padding:6px 12px 15px}nav button{font-size:13px}
+body{font-size:14px}.actions button{width:100%}
+#request,#prompt{padding:12px}#tip{margin:12px 0}
+}
+@media(min-width:620px) and (max-height:520px){
+main{padding:8px 16px}header{font-size:17px;margin-bottom:7px}
+#help{padding:4px 10px}.hero{min-height:110px;padding:12px 20px}
+.sky{width:72%;left:auto}
+.hero:after{background:linear-gradient(90deg,#191734 28%,#272054ba 46%,transparent 70%)}
+h1{font-size:25px}.hero p{font-size:13px;margin-top:4px}
+#guide{padding:11px 16px}
+nav button{flex-direction:row;padding:7px 2px;font-size:14px}
+#tip{margin:8px 0;font-size:13px}
+#request{padding:8px 12px;line-height:1.55;font-size:14px}
+.actions{margin-top:8px}.primary{padding:7px 14px;font-size:14px}
+#reconnect{padding:0 16px}summary{padding:7px 0}footer{padding-top:6px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body><main>
-<header><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M1 12h5l3-8 5 16 3-8h6"/></svg>TraeGameKit<span>本地游戏测试</span></header>
-<article aria-live="polite">
-<section><h1 id="jobStatus">正在连接</h1><span id="profile"></span><small id="source"></small></section>
-<div id="empty" hidden><p>请在项目会话中启动测试。只有你同意回传指定任务的摘要后，这里才会显示结果。</p></div>
+<header><svg viewBox="0 0 36 26" aria-hidden="true"><path fill="currentColor" d="M5 3h26v4h3v7h2v9h-7v-3h-4v-3H11v3H7v3H0v-9h2V7h3z"/><path stroke="#15182b" stroke-width="3" d="M6 11h10m-5-5v10"/><path stroke="#fff" stroke-width="4" d="M23 13h4m0-5h4"/></svg>TraeGameKit
+<button id="help"><span aria-hidden="true">?</span>操作方法</button></header>
+<dialog id="manual" aria-labelledby="title"><h2 id="title">怎样开始测试？</h2>
+<ol><li>在 Windows 上准备可信的 TraeGameKit 本地执行器、Node.js 22 或更高版本、Git 和 Chrome。首次使用可先复制「首次检查」提示词。</li>
+<li>选「测试页面」和时长，复制提示词到 TRAE 项目会话，确认游戏静态目录和 Git 提交。网页不会自行运行游戏。</li>
+<li>保留执行终端，记下任务编号。在同一台电脑上选「查询已有任务」查进度或请 Agent 取消。仅在你同意后回传指定任务的摘要。</li></ol>
+<form method="dialog"><button class="primary">知道了</button></form></dialog>
+<article>
+<div class="hero"><svg class="sky" aria-hidden="true" viewBox="0 0 320 72" preserveAspectRatio="xMaxYMid slice" shape-rendering="crispEdges">
+<defs>
+<linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#272260"/><stop offset=".5" stop-color="#7857db"/><stop offset=".84" stop-color="#f785b5"/><stop offset="1" stop-color="#ffaf80"/></linearGradient>
+<linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff4af"/><stop offset=".6" stop-color="#ffac66"/><stop offset="1" stop-color="#ff668d"/></linearGradient>
+</defs>
+<path fill="url(#dusk)" d="M0 0h320v72H0z"/>
+<path fill="#fff4da" d="M13 3h1v.7h-1ZM86 44h.6v.7h-.6ZM159 32h.6v.7h-.6ZM232 20h.6v.7h-.6ZM305 8h1v.7h-1ZM68 49h.6v.7h-.6ZM141 37h.6v.7h-.6ZM214 25h.6v.7h-.6ZM287 13h1v.7h-1ZM50 1h.6v.7h-.6ZM123 42h.6v.7h-.6ZM196 30h.6v.7h-.6ZM269 18h1v.7h-1ZM32 6h.6v.7h-.6ZM105 47h.6v.7h-.6ZM178 35h.6v.7h-.6ZM251 23h1v.7h-1ZM14 11h.6v.7h-.6ZM87 52h.6v.7h-.6ZM160 40h.6v.7h-.6ZM233 28h1v.7h-1ZM306 16h.6v.7h-.6ZM69 4h.6v.7h-.6ZM142 45h.6v.7h-.6ZM215 33h1v.7h-1ZM288 21h.6v.7h-.6ZM51 9h.6v.7h-.6ZM124 50h.6v.7h-.6ZM197 38h1v.7h-1ZM270 26h.6v.7h-.6ZM33 14h.6v.7h-.6ZM106 2h.6v.7h-.6ZM179 43h1v.7h-1ZM252 31h.6v.7h-.6ZM15 19h.6v.7h-.6ZM88 7h.6v.7h-.6ZM161 48h1v.7h-1ZM234 36h.6v.7h-.6ZM307 24h.6v.7h-.6ZM70 12h.6v.7h-.6ZM143 0h1v.7h-1Z"/>
+<g fill="#ffe5ae" class="stars"><path d="M169 12h1v2h2v1h-2v2h-1v-2h-2v-1h2zm108 18h1v2h2v1h-2v2h-1v-2h-2v-1h2zM309 8h1v2h2v1h-2v2h-1v-2h-2v-1h2z"/></g>
+<path fill="url(#sun)" d="M188 14h14v2h4v2h3v2h2v3h2v4h2v7h-40v-7h2v-4h2v-3h2v-2h3v-2h4zM175 35h40v4h-40zM176 41h38v3h-38zM178 46h34v2h-34zM181 51h28v1h-28z"/>
+<path fill="#ffc7c1" opacity=".8" d="M131 28h14v-3h8v-2h7v3h9v2h14v2h-52zM247 42h19v-2h6v-2h10v2h5v2h14v2h-54zM278 20h9v-3h4v-2h8v3h5v2h9v1h-35z"/>
+<path fill="#8752be" d="M0 72V52.8h3V54.4h3V54.4h3V56.0h3V59.2h3V59.2h3V57.6h3V56.0h3V56.0h3V56.0h3V54.4h3V52.8h3V52.8h3V52.8h3V54.4h3V54.4h3V52.8h3V51.2h3V52.8h3V52.8h3V51.2h3V48.0h3V46.4h3V46.4h3V46.4h3V44.8h3V44.8h3V44.8h3V48.0h3V49.6h3V51.2h3V52.8h3V54.4h3V56.0h3V57.6h3V57.6h3V56.0h3V56.0h3V56.0h3V56.0h3V54.4h3V52.8h3V54.4h3V56.0h3V56.0h3V54.4h3V54.4h3V54.4h3V54.4h3V52.8h3V49.6h3V48.0h3V48.0h3V46.4h3V44.8h3V43.2h3V44.8h3V46.4h3V48.0h3V49.6h3V49.6h3V51.2h3V54.4h3V56.0h3V54.4h3V54.4h3V54.4h3V56.0h3V54.4h3V54.4h3V52.8h3V54.4h3V56.0h3V56.0h3V56.0h3V56.0h3V57.6h3V57.6h3V54.4h3V52.8h3V51.2h3V49.6h3V48.0h3V46.4h3V44.8h3V44.8h3V46.4h3V46.4h3V46.4h3V48.0h3V49.6h3V52.8h3V52.8h3V52.8h3V52.8h3V52.8h3V54.4h3V54.4h3V52.8h3V52.8h3V54.4h3V56.0h3V56.0h3V56.0h3V57.6h3V59.2h3V59.2h3V72Z"/>
+<path fill="#51398e" d="M0 72V60.8h3V62.4h3V64.0h3V65.6h3V68.8h3V70.4h3V68.8h3V65.6h3V65.6h3V65.6h3V64.0h3V62.4h3V60.8h3V62.4h3V64.0h3V64.0h3V62.4h3V60.8h3V62.4h3V62.4h3V59.2h3V56.0h3V52.8h3V52.8h3V51.2h3V49.6h3V48.0h3V49.6h3V52.8h3V56.0h3V57.6h3V57.6h3V60.8h3V64.0h3V65.6h3V64.0h3V62.4h3V62.4h3V64.0h3V64.0h3V62.4h3V62.4h3V64.0h3V67.2h3V67.2h3V67.2h3V65.6h3V67.2h3V67.2h3V65.6h3V60.8h3V57.6h3V57.6h3V56.0h3V52.8h3V49.6h3V49.6h3V51.2h3V52.8h3V52.8h3V54.4h3V56.0h3V59.2h3V59.2h3V59.2h3V57.6h3V57.6h3V59.2h3V59.2h3V59.2h3V59.2h3V62.4h3V65.6h3V67.2h3V67.2h3V68.8h3V70.4h3V72.0h3V70.4h3V67.2h3V64.0h3V64.0h3V62.4h3V57.6h3V54.4h3V54.4h3V56.0h3V56.0h3V54.4h3V54.4h3V56.0h3V57.6h3V57.6h3V56.0h3V54.4h3V54.4h3V54.4h3V54.4h3V52.8h3V52.8h3V56.0h3V59.2h3V62.4h3V62.4h3V65.6h3V68.8h3V70.4h3V72Z"/>
+<path fill="#272256" d="M0 72V67.2h3V68.8h3V68.8h3V70.4h3V72.0h3V72.0h3V70.4h3V68.8h3V67.2h3V65.6h3V64.0h3V62.4h3V60.8h3V60.8h3V62.4h3V62.4h3V64.0h3V64.0h3V67.2h3V68.8h3V68.8h3V68.8h3V68.8h3V68.8h3V68.8h3V67.2h3V65.6h3V65.6h3V65.6h3V65.6h3V64.0h3V64.0h3V64.0h3V64.0h3V64.0h3V64.0h3V64.0h3V64.0h3V65.6h3V67.2h3V67.2h3V67.2h3V68.8h3V70.4h3V70.4h3V68.8h3V68.8h3V68.8h3V67.2h3V65.6h3V64.0h3V62.4h3V62.4h3V62.4h3V60.8h3V60.8h3V62.4h3V65.6h3V68.8h3V68.8h3V70.4h3V72.0h3V72.0h3V72.0h3V70.4h3V67.2h3V65.6h3V64.0h3V62.4h3V60.8h3V59.2h3V60.8h3V62.4h3V64.0h3V64.0h3V65.6h3V68.8h3V70.4h3V70.4h3V70.4h3V70.4h3V70.4h3V68.8h3V67.2h3V64.0h3V64.0h3V64.0h3V64.0h3V62.4h3V62.4h3V64.0h3V65.6h3V65.6h3V65.6h3V65.6h3V67.2h3V68.8h3V68.8h3V67.2h3V67.2h3V68.8h3V68.8h3V67.2h3V67.2h3V65.6h3V65.6h3V65.6h3V72Z"/>
+<path fill="#191936" d="M0 70h175v-3h21v-3h7v-2h4v3h12v3h19v-2h19v-4h10v-5h9v-3h12v-4h7v-3h4v4h7v-7h14v28H0z"/>
+<path fill="#ff99a4" d="M257 62h10v-5h9v-3h12v1h-11v3h-9v5h-11zM191 67h5v-3h7v1h-6v3h-6z"/>
+<path fill="#ffe9d8" d="M281 54V39h1v15z"/><path fill="#ff537f" d="M282 39h9v1h3v5h-4v-1h-8z"/>
+<g transform="translate(222 8) scale(1.65)"><g class="ship">
+<path class="trail" fill="#ff9c52" d="M1 18h2v2H1v2h-3v2h-3v-1h2v-2h2v-1h2zM-6 26h2v1h-2zM-11 28h1v1h-1z"/>
+<path fill="#191637" d="M19 0h3v1H19ZM16 1h3v1H16ZM21 1h1v1H21ZM14 2h2v1H14ZM21 2h1v1H21ZM12 3h2v1H12ZM21 3h1v1H21ZM10 4h2v1H10ZM21 4h1v1H21ZM5 5h5v1H5ZM20 5h1v1H20ZM4 6h1v1H4ZM13 6h3v1H13ZM20 6h1v1H20ZM3 7h1v1H3ZM7 7h1v1H7ZM12 7h1v1H12ZM16 7h1v1H16ZM19 7h1v1H19ZM2 8h1v1H2ZM6 8h1v1H6ZM11 8h1v1H11ZM17 8h1v1H17ZM19 8h1v1H19ZM1 9h5v1H1ZM11 9h1v1H11ZM17 9h1v1H17ZM19 9h1v1H19ZM5 10h1v1H5ZM11 10h1v1H11ZM17 10h2v1H17ZM4 11h1v1H4ZM12 11h1v1H12ZM16 11h2v1H16ZM4 12h1v1H4ZM13 12h5v1H13ZM5 13h1v1H5ZM14 13h1v1H14ZM17 13h1v1H17ZM4 14h1v1H4ZM7 14h1v1H7ZM13 14h1v1H13ZM16 14h1v1H16ZM3 15h1v1H3ZM6 15h3v1H6ZM12 15h1v1H12ZM16 15h1v1H16ZM2 16h1v1H2ZM6 16h2v1H6ZM9 16h4v1H9ZM15 16h1v1H15ZM2 17h1v1H2ZM6 17h1v1H6ZM11 17h1v1H11ZM14 17h1v1H14ZM1 18h1v1H1ZM5 18h1v1H5ZM11 18h1v1H11ZM13 18h1v1H13ZM1 19h1v1H1ZM3 19h2v1H3ZM11 19h2v1H11ZM0 20h3v1H0Z"/>
+<path fill="#ff526f" d="M19 1h2v1H19ZM16 2h5v1H16ZM16 3h5v1H16ZM18 4h3v1H18ZM19 5h1v1H19ZM19 6h1v1H19ZM6 13h1v1H6ZM5 14h2v1H5ZM4 15h2v1H4ZM3 16h1v1H3Z"/>
+<path fill="#fff5e5" d="M14 3h2v1H14ZM12 4h6v1H12ZM10 5h9v1H10ZM9 6h4v1H9ZM16 6h3v1H16ZM8 7h4v1H8ZM17 7h2v1H17ZM7 8h4v1H7ZM18 8h1v1H18ZM6 9h5v1H6ZM18 9h1v1H18ZM6 10h5v1H6ZM6 11h6v1H6ZM7 12h6v1H7ZM8 13h6v1H8ZM9 14h3v1H9Z"/>
+<path fill="#41dff1" d="M13 7h3v1H13ZM12 8h1v1H12ZM15 8h2v1H15ZM12 9h1v1H12ZM14 9h3v1H14ZM13 10h3v1H13Z"/>
+<path fill="#ebffff" d="M13 8h2v1H13ZM13 9h1v1H13Z"/>
+<path fill="#8473f6" d="M5 6h4v1H5ZM4 7h3v1H4ZM3 8h3v1H3ZM5 11h1v1H5ZM5 12h2v1H5ZM7 13h1v1H7ZM15 13h2v1H15ZM8 14h1v1H8ZM12 14h1v1H12ZM14 14h2v1H14ZM9 15h3v1H9ZM13 15h3v1H13ZM13 16h2v1H13ZM12 17h2v1H12ZM12 18h1v1H12Z"/>
+<path fill="#176696" d="M12 10h1v1H12ZM16 10h1v1H16ZM13 11h3v1H13Z"/>
+<path fill="#ffcf52" d="M4 16h2v1H4ZM3 17h3v1H3ZM2 18h3v1H2ZM2 19h1v1H2Z"/></g></g></svg>
+<h1 id="jobStatus" aria-live="polite">正在连接</h1>
+<p id="intro">生成提示词，交给 TRAE 在本机运行。</p>
+<div class="meta"><span id="profile"></span><span id="source"></span></div>
+</div>
+
 <div id="guide" hidden>
-<strong>生成 TRAE 项目会话提示词</strong>
-<section aria-label="选择任务"><button aria-pressed="true">首次检查</button><button aria-pressed="false">测试页面</button><button aria-pressed="false">查询已有任务</button></section>
+<nav aria-label="选择任务">
+<button aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4M8 10l3 3 5-6"/></svg>首次检查</button>
+<button aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18l14-9z"/></svg>测试页面</button>
+<button aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6M7 10h6m-3-3v6"/></svg>查询已有任务</button>
+</nav>
 <p id="tip"></p>
 <label id="timing" hidden>检查时长 <select id="seconds"><option value="60">1 分钟</option><option value="300">5 分钟</option><option value="600">10 分钟</option></select></label>
 <p id="request"></p>
-<section class="actions"><small id="feedback">复制后在项目会话发送。此页面不会启动测试。</small><button id="copy">复制提示词</button></section>
+<section class="actions"><small id="feedback" role="status">复制后在项目会话发送。此页面不会启动测试。</small><button id="copy" class="primary">复制提示词</button></section>
 </div>
 <div id="reconnect" hidden><details><summary>未连接回执服务 · 查看连接说明</summary>
 <p>请在 TRAE 客户端登录并重新打开应用，检查网络及授权。网页可生成提示词，无法直接读取工程或运行本地执行器。</p></details></div>
@@ -54,7 +165,7 @@ footer{line-height:1.5}ol{padding-left:1.5em;color:#c7d9dc}li{padding:4px 0}li::
 <p id="advice"></p><small>任务编号</small><code id="id"></code>
 <details><summary>核对版本与产物指纹</summary>
 <small id="base"></small><code id="commit"></code><small id="kind"></small><code id="tree"></code></details>
-<p>可复制给项目 Agent</p><div id="prompt"></div>
+<div id="prompt"></div><div class="actions"><small id="follow" role="status">在原项目会话中继续核对。</small><button id="copyQuery" class="primary">复制查询提示词</button></div>
 </div></article>
-<footer>这里显示会话回传的摘要，不会自动刷新。源码、日志和录像保留在本机。</footer>
+<footer>摘要仅在你授权后回传，需按编号查询最新进度。源码、日志和录像留在本机。</footer>
 </main><!-- TRAE_PAGE_ENTRY --></body></html>
